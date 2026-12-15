@@ -55,6 +55,7 @@ Fica na barra de menus, sem dependências externas.
 <br clear="all">
 
 **Resto**
+- Tela de boas-vindas na primeira abertura, com o passo a passo da permissão e dos atalhos
 - Acesso rápido (miniaturas flutuantes) com Quick Look, histórico de capturas com busca
 - Imagens fixadas na tela (opacidade, cantos, sombra, travar para os cliques atravessarem)
 - API por URL: `printou://captureArea`, `printou://recordScreen` etc. (ligue em Ajustes › Avançado)
@@ -65,10 +66,14 @@ Requisitos: **macOS 26 (Tahoe) ou mais novo** e **Apple Silicon (arm64)**.
 
 1. Baixe o `Printou-<versão>.dmg` na página de [Releases](../../releases).
 2. Abra o DMG e arraste o Printou para **Aplicativos**.
+
+<img src="docs/imagens/instalacao.png" width="560" alt="A janela de instalação do DMG: o ícone do Printou, uma seta e a pasta Aplicativos">
+
 3. O app **não é notarizado pela Apple** (o projeto não tem conta de desenvolvedor paga). Na primeira abertura o macOS vai bloquear. Para liberar:
    - abra **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Printou e clique em **Abrir Mesmo Assim**; ou
    - no Terminal: `xattr -dr com.apple.quarantine /Applications/Printou.app`
-4. Dê as permissões quando o macOS pedir: **Gravação de Tela** (obrigatória), **Microfone** e **Câmera** (só se usar), **Monitoramento de Entrada** (só para mostrar as teclas na gravação).
+4. Na primeira abertura aparece a tela de **boas-vindas**, que leva à permissão de Gravação de Tela, mostra os atalhos e deixa escolher abrir ao iniciar o Mac e a pasta onde salvar (dá para rever depois em *Boas-vindas…* no menu da barra).
+5. Dê as permissões quando o macOS pedir: **Gravação de Tela** (obrigatória), **Microfone** e **Câmera** (só se usar), **Monitoramento de Entrada** (só para mostrar as teclas na gravação).
 
 Confira a integridade com o arquivo `.sha256` publicado junto: `shasum -a 256 -c Printou-<versão>.dmg.sha256`.
 
@@ -100,10 +105,10 @@ git clone https://github.com/LucasRuon/printou.git
 cd printou
 ./scripts/build.sh            # gera build/Printou.app (assina com o seu certificado de desenvolvedor, ou ad-hoc)
 ./scripts/build.sh --install  # também copia para /Applications e abre
-./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (assinatura ad-hoc)
+./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (assinatura ad-hoc, com a janela de instalação)
 ```
 
-Precisa do Xcode 26 (Swift 6.2). Com um certificado "Apple Development" no Keychain, o `build.sh` o usa e as permissões do macOS persistem entre builds; sem ele, assina ad-hoc e o macOS pede as permissões de novo a cada build.
+Precisa do Xcode 26 (Swift 6.2). O `make-dmg.sh` usa o Finder para montar a janela de instalação, então precisa de uma sessão gráfica aberta (e abre a janela por alguns segundos); o fundo vem de `scripts/dmg/` e pode ser redesenhado com `scripts/dmg/make-background.py` (Pillow). Com um certificado "Apple Development" no Keychain, o `build.sh` o usa e as permissões do macOS persistem entre builds; sem ele, assina ad-hoc e o macOS pede as permissões de novo a cada build.
 
 ### Testes
 
