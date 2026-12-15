@@ -50,7 +50,7 @@ final class CaptureCoordinator {
         case .restoreLastCapture: restoreLastCapture()
         case .captureArea: captureArea()
         case .capturePreviousArea: capturePreviousArea()
-        case .captureFullscreen: captureFullscreen()
+        case .captureFullscreen: pickFullscreen()
         case .captureWindow: captureArea(startInWindowMode: true)
         case .selfTimer: captureFullscreen(delay: s.selfTimerSeconds)
         case .captureAreaCopy: captureArea(after: AfterCapture(copy: true))
@@ -117,6 +117,31 @@ final class CaptureCoordinator {
                     return
                 }
                 try await handle(result, purpose: purpose, content: content, after: after)
+            } catch {
+                HUD.error(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Tela inteira com escolha: mostra as telas, a que está com o mouse fica em destaque e o clique (ou ↩) captura.
+    func pickFullscreen() {
+        guard !busy, Permissions.ensureScreenCapture() else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            let hidIcons = await DesktopIcons.hideForCapture()
+            defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
+            do {
+                let content = try await ScreenCapture.content()
+                let snapshots = try await ScreenCapture.snapshotAll(content: content)
+                let session = SelectionSession(snapshots: snapshots, windows: [], purpose: .screenshot, startInWindowMode: false,
+                                               freeze: Settings.shared.freezeScreen, pickScreen: true)
+                guard case let .fullscreen(snap)? = await session.run() else { return }
+                // Foto nova da tela escolhida, sem a sobreposição e com o cursor conforme o ajuste.
+                try await Task.sleep(for: .milliseconds(80))
+                let image = try await ScreenCapture.snapshot(screen: snap.screen, content: content,
+                                                             showsCursor: Settings.shared.showCursorOnScreenshots)
+                deliver(image, scale: CGFloat(image.width) / snap.screen.frame.width)
             } catch {
                 HUD.error(error.localizedDescription)
             }
