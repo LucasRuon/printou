@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Output.cleanTempFolder()
         RecordingRecovery.offerRecovery()
 
-        // Atalhos de linha de comando: --open <arquivo>, --quick-access <arquivo>, --settings
+        // Atalhos de linha de comando: --open <arquivo>, --quick-access <arquivo>, --settings, --welcome
         let args = CommandLine.arguments
         for (flag, quick) in [("--open", false), ("--quick-access", true)] {
             if let i = args.firstIndex(of: flag), i + 1 < args.count {
@@ -53,7 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        if !UserDefaults.standard.bool(forKey: "askedScreenCapture"), !Permissions.hasScreenCapture {
+        // Primeira abertura: a tela de boas-vindas pede a permissão no passo 1. Nas seguintes, pede aqui, uma vez só.
+        if args.contains("--welcome") || Welcome.shouldShow() {
+            WelcomeWindowController.show()
+        } else if !UserDefaults.standard.bool(forKey: "askedScreenCapture"), !Permissions.hasScreenCapture {
             UserDefaults.standard.set(true, forKey: "askedScreenCapture")
             CGRequestScreenCaptureAccess()
         }
@@ -140,9 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.target = self
             button.action = #selector(stopRecording)
         } else {
-            let image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Printou")
-            image?.isTemplate = true
-            button.image = image
+            button.image = BrandMark.statusBarImage()
             button.title = ""
             button.action = nil
             statusItem.menu = statusMenu
@@ -189,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
+        menu.addItem(ClosureMenuItem(title: "Boas-vindas…", symbol: nil) { WelcomeWindowController.show() })
         menu.addItem(ClosureMenuItem(title: "Sobre o Printou…", symbol: nil) {
             NSApp.activate(ignoringOtherApps: true)
             NSApp.orderFrontStandardAboutPanel(nil)

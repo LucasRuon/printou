@@ -21,6 +21,8 @@ enum SelfTest {
         testHotkeyNames()
         testKeystrokes()
         testTimeline()
+        testWelcome()
+        testBrandMark(outputDir)
         testVideo(outputDir)
         testSettings()
         print(failures == 0 ? "RESULTADO: tudo passou" : "RESULTADO: \(failures) falha(s)")
@@ -326,6 +328,37 @@ enum SelfTest {
     }
 
     /// Gera um vídeo de 2 s, corta um trecho, exporta sem áudio em 720p e gera GIF.
+    private static func testBrandMark(_ dir: URL) {
+        let icon = BrandMark.statusBarImage()
+        check(icon.isTemplate && icon.size == NSSize(width: 18, height: 18), "ícone da barra de menus: é template de 18 pt")
+        let px = 72 // 4x
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            check(false, "ícone da barra de menus: renderiza"); return
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+        NSGraphicsContext.restoreGraphicsState()
+        var inked = 0, centerInk = false
+        for y in 0..<px { for x in 0..<px where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 { inked += 1 } }
+        centerInk = (rep.colorAt(x: px / 2, y: px / 2)?.alphaComponent ?? 0) > 0.5
+        check(inked > 150 && inked < px * px / 3, "ícone da barra de menus: tem desenho (cantos e ponto)", "\(inked) px")
+        check(centerInk, "ícone da barra de menus: o ponto do centro está lá")
+        if let data = rep.representation(using: .png, properties: [:]) { try? data.write(to: dir.appendingPathComponent("icone-barra-de-menus.png")) }
+    }
+
+    private static func testWelcome() {
+        let suite = UserDefaults(suiteName: "printou.selftest.welcome")!
+        suite.removePersistentDomain(forName: "printou.selftest.welcome")
+        check(Welcome.shouldShow(defaults: suite), "boas-vindas: aparece na primeira abertura")
+        Welcome.markShown(defaults: suite)
+        check(!Welcome.shouldShow(defaults: suite), "boas-vindas: não volta depois de vista")
+        suite.removePersistentDomain(forName: "printou.selftest.welcome")
+        let missing = Welcome.featuredShortcuts.filter { HotkeyAction.defaults[$0] == nil }
+        check(missing.isEmpty, "boas-vindas: os atalhos em destaque têm tecla padrão", missing.map(\.rawValue).joined(separator: ", "))
+    }
+
     private static func testTimeline() {
         var t = EditTimeline(duration: 10)
         check(!t.hasEdits && t.keptRanges() == [0...10], "cortes: começa com o vídeo inteiro")

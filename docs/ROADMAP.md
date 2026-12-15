@@ -11,7 +11,6 @@ Legenda: ✅ tem · 🟡 parcial · ❌ falta
 | Cores com nome nas "minhas cores" | pequeno | |
 | Atualizar o papel de parede ao trocar de Space | pequeno | |
 | Zoom da régua da linha do tempo do vídeo | pequeno | |
-| Tela de boas-vindas e configuração inicial | pequeno | |
 | Notarização e universal binary (Intel) | depende de conta de desenvolvedor | |
 | Internacionalização (hoje só português do Brasil) | médio | |
 
@@ -21,7 +20,7 @@ Legenda: ✅ tem · 🟡 parcial · ❌ falta
 - **Gravação:** vídeo e GIF, áudio do sistema, microfone e câmera à escolha, cliques e teclas, cursor opcional, barra de opções, contagem, pausa e reinício, esconder o cursor parado, Studio (zoom automático), aviso de disco cheio, recuperação de gravação interrompida.
 - **Editor de imagem:** ferramentas de anotação, cortar e redimensionar, fundos e presets (e fundo automático), minhas cores, duplicar, imprimir, várias imagens na mesma tela (⌘I, ⇧⌘I), tela de desenho que cresce sozinha, projeto `.printou`.
 - **Editor de vídeo:** cortar início e fim, dividir e remover trechos, resolução, sem áudio, MP4/GIF, quadro atual como imagem.
-- **Outros:** acesso rápido com Quick Look e menu de contexto, histórico com busca, imagens fixadas (travar, opacidade, cantos), API por URL, atalhos do macOS (⇧⌘3/4/5) opcionais.
+- **Outros:** tela de boas-vindas (permissão, atalhos, abrir ao iniciar, pasta de salvar), janela de instalação do DMG, acesso rápido com Quick Look e menu de contexto, histórico com busca, imagens fixadas (travar, opacidade, cantos), API por URL, atalhos do macOS (⇧⌘3/4/5) opcionais.
 
 ## Fora do escopo
 
