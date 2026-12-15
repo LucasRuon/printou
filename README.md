@@ -12,7 +12,7 @@ Fica na barra de menus, sem dependências externas.
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
-![Versão 1.0.0](https://img.shields.io/badge/vers%C3%A3o-1.0.0-blue)
+![Versão 1.1.0](https://img.shields.io/badge/vers%C3%A3o-1.1.0-blue)
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 </div>
