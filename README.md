@@ -64,16 +64,29 @@ Fica na barra de menus, sem dependências externas.
 
 Requisitos: **macOS 26 (Tahoe) ou mais novo** e **Apple Silicon (arm64)**.
 
+### Pelo Terminal (recomendado)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash
+```
+
+O script baixa a última versão, confere o SHA-256, copia o app para **Aplicativos**, tira a quarentena do macOS e abre o Printou. Como o `curl` não marca o arquivo como baixado da internet, o macOS **não bloqueia** a abertura. Rodar o mesmo comando de novo atualiza o app. Para uma versão específica: `PRINTOU_VERSION=1.1.0` antes do `bash`.
+
+### Pelo DMG
+
 1. Baixe o `Printou-<versão>.dmg` na página de [Releases](../../releases).
 2. Abra o DMG e arraste o Printou para **Aplicativos**.
 
 <img src="docs/imagens/instalacao.png" width="560" alt="A janela de instalação do DMG: o ícone do Printou, uma seta e a pasta Aplicativos">
 
-3. O app **não é notarizado pela Apple** (o projeto não tem conta de desenvolvedor paga). Na primeira abertura o macOS vai bloquear. Para liberar:
-   - abra **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Printou e clique em **Abrir Mesmo Assim**; ou
-   - no Terminal: `xattr -dr com.apple.quarantine /Applications/Printou.app`
-4. Na primeira abertura aparece a tela de **boas-vindas**, que leva à permissão de Gravação de Tela, mostra os atalhos e deixa escolher abrir ao iniciar o Mac e a pasta onde salvar (dá para rever depois em *Boas-vindas…* no menu da barra).
-5. Dê as permissões quando o macOS pedir: **Gravação de Tela** (obrigatória), **Microfone** e **Câmera** (só se usar), **Monitoramento de Entrada** (só para mostrar as teclas na gravação).
+3. O app **não é notarizado pela Apple** (o projeto não tem conta de desenvolvedor paga), então um DMG baixado pelo navegador é bloqueado ("O item Printou não foi aberto"). Para liberar:
+   - no Terminal: `xattr -dr com.apple.quarantine /Applications/Printou.app`; ou
+   - abra **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Printou e clique em **Abrir Mesmo Assim**.
+
+### Depois de instalar
+
+1. Na primeira abertura aparece a tela de **boas-vindas**, que leva à permissão de Gravação de Tela, mostra os atalhos e deixa escolher abrir ao iniciar o Mac e a pasta onde salvar (dá para rever depois em *Boas-vindas…* no menu da barra).
+2. Dê as permissões quando o macOS pedir: **Gravação de Tela** (obrigatória), **Microfone** e **Câmera** (só se usar), **Monitoramento de Entrada** (só para mostrar as teclas na gravação).
 
 Confira a integridade com o arquivo `.sha256` publicado junto: `shasum -a 256 -c Printou-<versão>.dmg.sha256`.
 
