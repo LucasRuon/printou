@@ -1,10 +1,27 @@
+<div align="center">
+
+<img src="docs/imagens/icone.png" width="128" alt="Ícone do Printou">
+
 # Printou
 
-App de captura de tela e gravação para macOS, de código aberto. Fica na barra de menus, captura com um atalho e abre um acesso rápido com a imagem, pronta para anotar, copiar, salvar ou fixar na tela.
+**Capture, grave e anote a tela do Mac com um atalho.**
 
-Feito em Swift puro (SwiftUI + AppKit + ScreenCaptureKit), sem dependências externas.
+Um app de captura de tela e gravação para macOS, de código aberto, feito em Swift e SwiftUI.<br>
+Fica na barra de menus, sem dependências externas.
 
-> **Estado do projeto:** uso pessoal em evolução (versão 1.0). Funciona, tem autoteste, mas ainda não foi exercitado por muita gente. Veja [limitações](#limitações) e o [roadmap](docs/ROADMAP.md).
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
+![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
+![Versão 1.0.0](https://img.shields.io/badge/vers%C3%A3o-1.0.0-blue)
+![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+
+</div>
+
+<br>
+
+<img src="docs/imagens/destaque.jpg" alt="O editor do Printou sobre a tela, com setas, contadores, texto e desfoque aplicados a uma captura">
+
+> **Estado do projeto:** uso pessoal em evolução (versão 1.0). Funciona e tem autoteste, mas ainda não foi exercitado por muita gente. Veja as [limitações](#limitações) e o [roadmap](docs/ROADMAP.md).
 
 ## Recursos
 
@@ -25,11 +42,17 @@ Feito em Swift puro (SwiftUI + AppKit + ScreenCaptureKit), sem dependências ext
 **Editor de imagem**
 - Seta, linha, retângulo, elipse, caneta, marca-texto, texto, contador, pixelar, desfocar, destaque, cortar e redimensionar
 - Fundos e degradês, minhas cores, duplicar objetos, imprimir
+- Várias imagens na mesma tela (⌘I adiciona um arquivo, ⇧⌘I uma nova captura) e a tela de desenho cresce sozinha quando algo passa da borda
 - Projeto editável (`.printou`): a imagem original e as anotações, para continuar depois
 
 **Editor de vídeo**
+
+<img src="docs/imagens/editor-video.jpg" width="720" align="right" alt="O editor de vídeo, com a faixa de cortes e a faixa de zoom do Studio">
+
 - Cortar início e fim, **dividir e remover trechos no meio** (S divide, ⌫ remove), resolução, sem áudio
 - Exportar MP4, GIF ou o quadro atual como imagem; zoom do Studio acompanha os cortes
+
+<br clear="all">
 
 **Resto**
 - Acesso rápido (miniaturas flutuantes) com Quick Look, histórico de capturas com busca
@@ -53,6 +76,8 @@ Se preferir não confiar num binário pronto, compile você mesmo (abaixo).
 
 ## Atalhos padrão
 
+<img src="docs/imagens/ajustes.png" width="420" align="right" alt="Janela de ajustes do Printou">
+
 | Atalho | Ação |
 |---|---|
 | ⌃⇧2 | Tudo em um |
@@ -65,6 +90,8 @@ Se preferir não confiar num binário pronto, compile você mesmo (abaixo).
 | ⌃⇧9 | Gravar tela / parar |
 
 Todos mudam em **Ajustes › Atalhos**, e há dezenas de outras ações (gravar GIF, fixar, anotar, timer…) que você pode associar a uma tecla.
+
+<br clear="all">
 
 ## Compilar
 
