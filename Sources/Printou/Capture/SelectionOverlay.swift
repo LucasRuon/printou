@@ -34,21 +34,35 @@ final class SelectionSession {
     let freeze: Bool
     /// Seleção inicial (lembrar última área), em pontos com origem no topo esquerdo da tela.
     let initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)?
+    /// Modo "tela inteira": escolhe uma tela inteira (a que está com o mouse fica em destaque).
+    let pickScreen: Bool
     var windowMode: Bool { didSet { redraw() } }
     private(set) var hoveredWindow: WindowInfo?
+    /// Monitor em destaque no modo "tela inteira".
+    private(set) var pickedDisplayID: CGDirectDisplayID?
 
     private var overlayWindows: [NSWindow] = []
     private var views: [SelectionView] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
 
     init(snapshots: [ScreenSnapshot], windows: [WindowInfo], purpose: SelectionPurpose, startInWindowMode: Bool,
-         freeze: Bool = true, initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)? = nil) {
+         freeze: Bool = true, initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)? = nil,
+         pickScreen: Bool = false) {
         self.snapshots = snapshots
         self.windows = windows
         self.purpose = purpose
         self.freeze = freeze
         self.initialSelection = initialSelection
-        self.windowMode = startInWindowMode && purpose.allowsWindowMode
+        self.pickScreen = pickScreen
+        self.windowMode = startInWindowMode && purpose.allowsWindowMode && !pickScreen
+    }
+
+    var pickedSnapshot: ScreenSnapshot? {
+        snapshots.first { $0.screen.displayID == pickedDisplayID }
+    }
+
+    private var hintText: String {
+        pickScreen ? "Passe o mouse sobre a tela que quer · clique ou ↩: capturar · Esc: cancelar" : purpose.hint
     }
 
     func run() async -> SelectionResult? {
@@ -83,7 +97,7 @@ final class SelectionSession {
             view.frame = container.bounds
             view.autoresizingMask = [.width, .height]
             container.addSubview(view)
-            let hint = PassthroughHostingView(rootView: SelectionHint(text: purpose.hint))
+            let hint = PassthroughHostingView(rootView: SelectionHint(text: hintText))
             hint.sizingOptions = [.intrinsicContentSize]
             hint.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(hint)
@@ -104,7 +118,18 @@ final class SelectionSession {
             overlayWindows[index].makeFirstResponder(views[index])
         }
         updateHover(globalCG: globalMouseCG())
+        updateScreenHover()
         NSCursor.crosshair.set()
+    }
+
+    /// Destaca a tela que está com o mouse (modo "tela inteira").
+    func updateScreenHover() {
+        guard pickScreen else { return }
+        let id = NSScreen.withMouse().displayID
+        if id != pickedDisplayID {
+            pickedDisplayID = id
+            redraw()
+        }
     }
 
     func finish(_ result: SelectionResult?) {
@@ -196,7 +221,11 @@ final class SelectionView: NSView {
 
     // MARK: Eventos
 
-    override func mouseEntered(with event: NSEvent) { mouseInside = true; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) {
+        mouseInside = true
+        session.updateScreenHover()
+        needsDisplay = true
+    }
     override func mouseExited(with event: NSEvent) { mouseInside = false; needsDisplay = true }
 
     override func mouseMoved(with event: NSEvent) {
@@ -204,6 +233,7 @@ final class SelectionView: NSView {
         mouseInside = true
         NSCursor.crosshair.set()
         session.updateHover(globalCG: toGlobalCG(mouse))
+        session.updateScreenHover()
         needsDisplay = true
     }
 
@@ -211,6 +241,10 @@ final class SelectionView: NSView {
         window?.makeKey()
         window?.makeFirstResponder(self)
         let p = point(event)
+        if session.pickScreen {
+            session.finish(.fullscreen(snap))
+            return
+        }
         if session.windowMode {
             session.updateHover(globalCG: toGlobalCG(p))
             if let w = session.hoveredWindow { session.finish(.window(w)) }
@@ -275,12 +309,16 @@ final class SelectionView: NSView {
             session.finish(nil)
         case kVK_Space:
             if dragStart != nil { spaceHeld = true; return } // durante o arraste, Espaço move a seleção
-            guard !event.isARepeat, session.purpose.allowsWindowMode else { return }
+            guard !event.isARepeat, session.purpose.allowsWindowMode, !session.pickScreen else { return }
             selection = nil
             dragStart = nil
             session.windowMode.toggle()
             session.updateHover(globalCG: toGlobalCG(mouse))
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            if session.pickScreen {
+                session.finish(.fullscreen(session.pickedSnapshot ?? snap))
+                return
+            }
             if let sel = selection, sel.width >= 4, sel.height >= 4 {
                 session.finish(.area(snap, sel.integral))
                 return
@@ -300,6 +338,21 @@ final class SelectionView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let dim = NSColor.black.withAlphaComponent(0.42).cgColor
+
+        if session.pickScreen {
+            if session.pickedDisplayID == snap.screen.displayID {
+                ctx.setFillColor(NSColor.systemBlue.withAlphaComponent(0.18).cgColor)
+                ctx.fill(bounds)
+                ctx.setStrokeColor(NSColor.systemBlue.cgColor)
+                ctx.setLineWidth(3)
+                ctx.stroke(bounds.insetBy(dx: 1.5, dy: 1.5))
+                drawLabel("Tela inteira — \(snap.screen.localizedName)", at: CGPoint(x: bounds.midX, y: bounds.midY), centered: true)
+            } else {
+                ctx.setFillColor(dim)
+                ctx.fill(bounds)
+            }
+            return
+        }
 
         if session.windowMode {
             if let w = session.hoveredWindow {
