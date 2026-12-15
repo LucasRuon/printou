@@ -1,0 +1,323 @@
+import AppKit
+import ImageIO
+import ScreenCaptureKit
+import UniformTypeIdentifiers
+
+/// O que fazer depois de uma captura de imagem.
+struct AfterCapture {
+    var quickAccess = false
+    var copy = false
+    var save = false
+    var annotate = false
+    var pin = false
+
+    static var fromSettings: AfterCapture {
+        let s = Settings.shared
+        return AfterCapture(quickAccess: s.showQuickAccess, copy: s.copyToClipboard, save: s.saveToFile,
+                            annotate: s.afterShotAnnotate, pin: s.afterShotPin)
+    }
+}
+
+/// Orquestra todos os fluxos: seleção → captura → saída (arquivo, área de transferência, acesso rápido).
+@MainActor
+final class CaptureCoordinator {
+    static let shared = CaptureCoordinator()
+
+    private var busy = false
+    private var pendingImageHandler: ((CGImage?, CGFloat) -> Void)?
+    /// Última captura (para "reabrir", "fixar" e "anotar" a última).
+    private(set) var lastItem: CaptureItem?
+
+    var lastArea: (displayID: CGDirectDisplayID, rect: CGRect)? {
+        get {
+            let d = UserDefaults.standard
+            guard let id = d.object(forKey: "lastAreaDisplay") as? UInt32,
+                  let s = d.string(forKey: "lastAreaRect") else { return nil }
+            return (id, NSRectFromString(s))
+        }
+        set {
+            UserDefaults.standard.set(newValue?.displayID, forKey: "lastAreaDisplay")
+            UserDefaults.standard.set(newValue.map { NSStringFromRect($0.rect) }, forKey: "lastAreaRect")
+        }
+    }
+
+    func perform(_ action: HotkeyAction) {
+        let s = Settings.shared
+        switch action {
+        case .allInOne: captureArea(purpose: .allInOne)
+        case .toggleDesktopIcons: DesktopIcons.toggle()
+        case .openCaptureHistory: HistoryWindowController.show()
+        case .restoreLastCapture: restoreLastCapture()
+        case .captureArea: captureArea()
+        case .capturePreviousArea: capturePreviousArea()
+        case .captureFullscreen: captureFullscreen()
+        case .captureWindow: captureArea(startInWindowMode: true)
+        case .selfTimer: captureFullscreen(delay: s.selfTimerSeconds)
+        case .captureAreaCopy: captureArea(after: AfterCapture(copy: true))
+        case .captureAreaSave: captureArea(after: AfterCapture(save: true))
+        case .captureAreaAnnotate: captureArea(after: AfterCapture(annotate: true))
+        case .captureAreaPin: captureArea(after: AfterCapture(pin: true))
+        case .recordScreen: RecordingController.shared.toggle(gif: false)
+        case .recordGIF: RecordingController.shared.toggle(gif: true)
+        case .pauseRecording: RecordingController.shared.togglePause()
+        case .restartRecording: RecordingController.shared.restart()
+        case .toggleCamera:
+            if RecordingController.shared.isRecording {
+                RecordingController.shared.toggleCamera()
+            } else {
+                s.recordCamera.toggle()
+                HUD.show(s.recordCamera ? "Câmera ligada para as gravações" : "Câmera desligada para as gravações", symbol: "video")
+            }
+        case .scrollingCapture: captureArea(purpose: .scrolling)
+        case .captureText: captureArea(purpose: .text(lineBreaks: nil))
+        case .captureTextWithBreaks: captureArea(purpose: .text(lineBreaks: true))
+        case .captureTextWithoutBreaks: captureArea(purpose: .text(lineBreaks: false))
+        case .toggleOverlays: QuickAccess.shared.toggleVisibility()
+        case .saveAllOverlays: QuickAccess.shared.saveAll()
+        case .closeAllOverlays: QuickAccess.shared.closeAll()
+        case .pinChooseImage: pinChosenImage()
+        case .pinClipboard: AppDelegate.pinFromClipboard()
+        case .togglePins: PinWindow.toggleAll()
+        case .closeAllPins: PinWindow.closeAll()
+        case .pinLastCapture:
+            guard let item = lastImageItem() else { return }
+            PinWindow.show(image: item.image!, scale: item.scale, fileURL: item.fileURL)
+        case .annotateOpenFile: EditorWindowController.openWithPanel()
+        case .annotateClipboard: annotateClipboard()
+        case .annotateLastCapture:
+            guard let item = lastImageItem() else { return }
+            EditorWindowController.open(item: item)
+        }
+    }
+
+    // MARK: Fluxos de captura
+
+    /// `imageHandler`: em vez de entregar a captura, devolve a imagem (ex.: adicionar no editor aberto).
+    func captureArea(purpose: SelectionPurpose = .screenshot, startInWindowMode: Bool = false, after: AfterCapture? = nil,
+                     imageHandler: ((CGImage?, CGFloat) -> Void)? = nil) {
+        guard !busy, Permissions.ensureScreenCapture() else { imageHandler?(nil, 1); return }
+        pendingImageHandler = imageHandler
+        busy = true
+        Task {
+            defer { busy = false }
+            let s = Settings.shared
+            let hidIcons = await DesktopIcons.hideForCapture()
+            defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
+            do {
+                let windows = ScreenCapture.onScreenWindows()
+                let content = try await ScreenCapture.content()
+                let snapshots = try await ScreenCapture.snapshotAll(content: content)
+                let remember = (purpose == .allInOne && s.allInOneRemember) || (purpose == .record && s.recRememberSelection)
+                let session = SelectionSession(snapshots: snapshots, windows: windows, purpose: purpose,
+                                               startInWindowMode: startInWindowMode, freeze: s.freezeScreen,
+                                               initialSelection: remember ? lastArea : nil)
+                guard let result = await session.run() else {
+                    pendingImageHandler?(nil, 1)
+                    pendingImageHandler = nil
+                    return
+                }
+                try await handle(result, purpose: purpose, content: content, after: after)
+            } catch {
+                HUD.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func captureFullscreen(delay: Int = 0) {
+        guard !busy, Permissions.ensureScreenCapture() else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            await Countdown.run(seconds: delay)
+            let hidIcons = await DesktopIcons.hideForCapture()
+            defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
+            do {
+                let screen = NSScreen.withMouse()
+                let content = try await ScreenCapture.content()
+                let image = try await ScreenCapture.snapshot(screen: screen, content: content,
+                                                             showsCursor: Settings.shared.showCursorOnScreenshots)
+                deliver(image, scale: CGFloat(image.width) / screen.frame.width)
+            } catch {
+                HUD.error(error.localizedDescription)
+            }
+        }
+    }
+
+    func capturePreviousArea() {
+        guard let last = lastArea, let screen = NSScreen.with(displayID: last.displayID) else {
+            HUD.show("Ainda não há área anterior: selecione uma", symbol: "info.circle.fill")
+            captureArea()
+            return
+        }
+        guard !busy, Permissions.ensureScreenCapture() else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            let hidIcons = await DesktopIcons.hideForCapture()
+            defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
+            do {
+                let content = try await ScreenCapture.content()
+                let rect = last.rect.intersection(CGRect(origin: .zero, size: screen.frame.size))
+                let image = try await ScreenCapture.snapshot(screen: screen, content: content, sourceRect: rect)
+                deliver(image, scale: CGFloat(image.width) / rect.width)
+            } catch {
+                HUD.error(error.localizedDescription)
+            }
+        }
+    }
+
+    private func handle(_ result: SelectionResult, purpose: SelectionPurpose, content: SCShareableContent, after: AfterCapture?) async throws {
+        switch result {
+        case let .area(snap, rect):
+            lastArea = (snap.screen.displayID, rect)
+            switch purpose {
+            case .screenshot:
+                let (image, scale) = try await areaImage(snap, rect, content: content)
+                deliver(image, scale: scale, after: after)
+            case let .text(lineBreaks):
+                let (image, _) = try await areaImage(snap, rect, content: content)
+                await TextRecognizer.recognizeAndCopy(image, keepLineBreaks: lineBreaks ?? Settings.shared.ocrKeepLineBreaks)
+            case .record:
+                RecordingController.shared.prepare(screen: snap.screen, rect: rect)
+            case .scrolling:
+                ScrollingCaptureSession(screen: snap.screen, rect: rect, content: content).start()
+            case .allInOne:
+                let (image, scale) = try await areaImage(snap, rect, content: content)
+                AllInOneBar.show(screen: snap.screen, rect: rect, image: image, scale: scale, content: content,
+                                 frozen: Settings.shared.freezeScreen ? snap.image : nil)
+            }
+        case let .window(info):
+            var (image, scale) = try await ScreenCapture.windowImage(id: info.id, content: content, shadow: Settings.shared.windowShadow)
+            if !NSEvent.modifierFlags.contains(.shift) { // ⇧ = fundo transparente
+                image = WindowBackdrop.compose(image, scale: scale, screen: NSScreen.withMouse()) ?? image
+            }
+            deliver(image, scale: scale, after: after)
+        case let .fullscreen(snap):
+            switch purpose {
+            case .record:
+                RecordingController.shared.prepare(screen: snap.screen, rect: nil)
+            default:
+                deliver(snap.image, scale: snap.scale, after: after)
+            }
+        }
+    }
+
+    /// Recorte da foto congelada ou, com a tela não congelada, uma foto nova da área.
+    private func areaImage(_ snap: ScreenSnapshot, _ rect: CGRect, content: SCShareableContent) async throws -> (CGImage, CGFloat) {
+        if Settings.shared.freezeScreen {
+            guard let image = snap.image.cropping(to: rect.scaled(snap.scale).integral) else { throw CaptureError.cropFailed }
+            return (image, snap.scale)
+        }
+        try await Task.sleep(for: .milliseconds(80)) // espera a sobreposição sumir
+        let image = try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: rect)
+        return (image, CGFloat(image.width) / rect.width)
+    }
+
+    // MARK: Saída
+
+    /// Aplica as preferências de "depois de capturar" (ou `after`, se informado) a uma imagem.
+    func deliver(_ raw: CGImage, scale rawScale: CGFloat, after: AfterCapture? = nil) {
+        if let handler = pendingImageHandler {
+            pendingImageHandler = nil
+            Sound.shutter()
+            handler(raw, rawScale)
+            return
+        }
+        let (image, scale) = ImagePostProcess.apply(raw, scale: rawScale)
+        let a = after ?? .fromSettings
+        Sound.shutter()
+        do {
+            let name = a.save ? Output.askName(suggested: Output.baseName()) : nil
+            let url = try Output.write(image, scale: scale, toUserFolder: a.save, name: name)
+            if a.save { History.add(url) }
+            let item = CaptureItem(kind: .image, image: image, fileURL: url, scale: scale, isInUserFolder: a.save)
+            lastItem = item
+            if a.copy { Output.copyToPasteboard(image, scale: scale, fileURL: url) }
+            if a.pin { PinWindow.show(image: image, scale: scale, fileURL: url) }
+            if a.annotate { EditorWindowController.open(item: item) }
+            if a.quickAccess {
+                QuickAccess.shared.show(item)
+            } else if !a.annotate, !a.pin {
+                HUD.show(a.copy ? (a.save ? "Copiada e salva" : "Captura copiada") : (a.save ? "Captura salva" : "Captura feita"))
+            }
+        } catch {
+            HUD.error("Não consegui salvar: \(error.localizedDescription)")
+        }
+    }
+
+    func deliverVideo(_ url: URL, scale: CGFloat, asGIF: Bool = false) async {
+        let s = Settings.shared
+        var fileURL = url
+        var kind = CaptureItem.Kind.video
+        let thumb = await VideoThumbnail.make(for: url)
+        if asGIF {
+            let gif = url.deletingPathExtension().appendingPathExtension("gif")
+            do {
+                HUD.show("Gerando GIF…", symbol: "hourglass")
+                try await GIFExporter.export(video: url, to: gif, fps: Double(s.gifFPS), maxWidth: CGFloat(s.gifWidth))
+                try? FileManager.default.removeItem(at: url)
+                fileURL = gif
+                kind = .gif
+            } catch {
+                HUD.error("Falha ao gerar GIF, ficou o vídeo: \(error.localizedDescription)")
+            }
+        }
+        if s.afterRecSave, let moved = try? Output.moveToUserFolder(fileURL) {
+            fileURL = moved
+            History.add(moved)
+        }
+        let item = CaptureItem(kind: kind, image: thumb, fileURL: fileURL, scale: scale, isInUserFolder: s.afterRecSave)
+        lastItem = item
+        if s.afterRecCopy { Output.copyFileToPasteboard(fileURL) }
+        if s.afterRecEditor, kind == .video { VideoEditorWindowController.open(item: item) }
+        if s.afterRecQuickAccess {
+            QuickAccess.shared.show(item)
+        } else if !s.afterRecEditor {
+            HUD.show(kind == .gif ? "GIF salvo" : "Gravação salva")
+        }
+    }
+
+    // MARK: Auxiliares
+
+    private func lastImageItem() -> CaptureItem? {
+        if let item = lastItem, item.kind == .image, item.image != nil { return item }
+        guard let url = History.recent.first(where: { ["png", "jpg", "jpeg", "heic"].contains($0.pathExtension.lowercased()) }),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            HUD.show("Nenhuma captura recente", symbol: "info.circle.fill")
+            return nil
+        }
+        return CaptureItem(kind: .image, image: img, fileURL: url, scale: 2, isInUserFolder: true)
+    }
+
+    private func restoreLastCapture() {
+        if let item = lastItem {
+            QuickAccess.shared.show(item)
+        } else if let url = History.recent.first {
+            AppDelegate.openFile(url, showQuickAccess: true)
+        } else {
+            HUD.show("Nenhuma captura recente", symbol: "info.circle.fill")
+        }
+    }
+
+    private func pinChosenImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url,
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        PinWindow.show(image: img, scale: NSScreen.withMouse().backingScaleFactor, fileURL: url)
+    }
+
+    private func annotateClipboard() {
+        guard let image = NSImage(pasteboard: .general),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            HUD.error("Não há imagem na área de transferência")
+            return
+        }
+        let scale = max(1, CGFloat(cg.width) / max(1, image.size.width))
+        guard let url = try? Output.write(cg, scale: scale, toUserFolder: false) else { return }
+        EditorWindowController.open(item: CaptureItem(kind: .image, image: cg, fileURL: url, scale: scale, isInUserFolder: false))
+    }
+}
