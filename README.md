@@ -12,7 +12,7 @@ Fica na barra de menus, sem dependências externas.
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
-![Versão 1.2.0](https://img.shields.io/badge/vers%C3%A3o-1.2.0-blue)
+![Versão 1.2.1](https://img.shields.io/badge/vers%C3%A3o-1.2.1-blue)
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 </div>
@@ -60,17 +60,19 @@ Fica na barra de menus, sem dependências externas.
 - Imagens fixadas na tela (opacidade, cantos, sombra, travar para os cliques atravessarem)
 - API por URL: `printou://captureArea`, `printou://recordScreen` etc. (ligue em Ajustes › Avançado)
 
-## Instalação
+## Instalação e atualização
 
 Requisitos: **macOS 26 (Tahoe) ou mais novo** e **Apple Silicon (arm64)**.
 
 ### Pelo Terminal (recomendado)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash
 ```
 
-O script baixa a última versão, confere o SHA-256, copia o app para **Aplicativos**, tira a quarentena do macOS e abre o Printou. Como o `curl` não marca o arquivo como baixado da internet, o macOS **não bloqueia** a abertura. Rodar o mesmo comando de novo atualiza o app. Para uma versão específica: `PRINTOU_VERSION=1.1.0` antes do `bash`.
+Use o mesmo comando para instalar ou atualizar. Se a versão em **Aplicativos** já for igual ou mais recente, o script mantém a instalação. Caso contrário, baixa a última release, confere o SHA-256, copia o app para **Aplicativos**, remove a quarentena e abre o Printou.
+
+Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.1 bash`.
 
 ### Pelo DMG
 
