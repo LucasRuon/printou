@@ -11,6 +11,8 @@ enum SelfTest {
     static func run(outputDir: URL) -> Int32 {
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         print("Printou selftest → \(outputDir.path)")
+        testCaptureScene()
+        if CommandLine.arguments.contains("--capture-only") { return failures == 0 ? 0 : 1 }
         testStitcher(outputDir, stickyHeader: false)
         testStitcher(outputDir, stickyHeader: true)
         testStitcherRejectsUnrelated()
@@ -32,6 +34,77 @@ enum SelfTest {
     private static func check(_ ok: Bool, _ name: String, _ detail: String = "") {
         print("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
         if !ok { failures += 1 }
+    }
+
+    private static func testCaptureScene() {
+        let controls: Set<CGWindowID> = [30, 31, 32]
+        let ids: [CGWindowID] = [10, 11, 12, 30, 31, 32]
+        check(ScreenCapture.exclusions(in: ids, controls: []) == [] &&
+              ScreenCapture.exclusions(in: ids, controls: controls) == controls &&
+              ScreenCapture.exclusions(in: Array(ids.dropLast()), controls: controls) == nil,
+              "cena: apenas controles excluídos")
+
+        let left = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+        let panel = CGRect(x: -100, y: 20, width: 180, height: 60)
+        func window(_ id: CGWindowID, _ layer: Int, _ bounds: CGRect) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowLayer as String: layer,
+             kCGWindowOwnerPID as String: ProcessInfo.processInfo.processIdentifier,
+             kCGWindowBounds as String: bounds.dictionaryRepresentation]
+        }
+        let bar = NSWindow.Level.statusBar.rawValue
+        let scene = [window(1, bar, panel), window(2, 0, left)]
+        let targets = ScreenCapture.windowTargets(scene, applications: [1: "example.shelf", 2: "app.printou.Printou"])
+        check(targets.count == 2 && targets.last?.id == 2 && targets.last?.isPanel == false, "alvo: janela própria")
+        let front = targets.first { $0.frame.contains(CGPoint(x: -80, y: 40)) }
+        check(front?.id == 1 && front?.isPanel == true && front?.title == "", "alvo: painel da frente")
+        let local = front?.visibleRect(on: left)
+        check(local == CGRect(x: 1340, y: 20, width: 100, height: 60) &&
+              local?.scaled(2).size == CGSize(width: 200, height: 120), "alvo: interseção 200x120")
+        let system = [window(3, -1, left), window(4, 0, left), window(5, NSWindow.Level.mainMenu.rawValue, left),
+                      window(6, 0, left)]
+        check(ScreenCapture.windowTargets(system, applications: [3: "desktop", 4: "com.apple.dock", 5: "bar"]).isEmpty,
+              "alvo: sem destaque")
+
+        let frame = CGRect(x: -8, y: 0, width: 8, height: 6)
+        let rect = CGRect(x: 1, y: 2, width: 3, height: 2)
+        let ctx = makeTopLeftContext(width: 16, height: 12)!
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(rect.scaled(2))
+        let initial = ctx.makeImage()!
+        ctx.clear(CGRect(x: 0, y: 0, width: 16, height: 12))
+        let later = ctx.makeImage()!
+        let cursor = CaptureCursor(position: CGPoint(x: -2, y: 2), hotSpot: CGPoint(x: 1, y: 1), size: CGSize(width: 1, height: 1),
+                                   image: initial.cropping(to: rect.scaled(2))!)
+        let sema = DispatchSemaphore(value: 0)
+        var report: [(Bool, String)] = []
+        Task.detached {
+            defer { sema.signal() }
+            var reads = 0
+            func select(_ freeze: Bool, _ area: CGRect?, _ pointer: CaptureCursor?, _ screen: CGRect) async throws -> CGImage {
+                try await ScreenCapture.selectionImage(initial: initial, frame: screen, freeze: freeze, rect: area, cursor: pointer) {
+                    reads += 1
+                    return later
+                }
+            }
+            do {
+                let whole = try await select(true, nil, nil, frame)
+                report.append((whole === initial && reads == 0, "cena: tela congelada sem releitura"))
+                let crop = try await select(true, rect, cursor, frame)
+                let expected = initial.cropping(to: rect.scaled(2))!
+                report.append((crop.width == 6 && crop.height == 4 && meanDifference(crop, expected) == 0 && reads == 0,
+                               "cena: pixels do recorte inicial"))
+                let a = try await select(true, nil, cursor, frame)
+                let b = try await select(true, nil, cursor, frame.offsetBy(dx: 8, dy: 0))
+                let mark = a.cropping(to: CGRect(x: 10, y: 2, width: 2, height: 2))!
+                report.append((meanDifference(mark, expected.cropping(to: CGRect(x: 0, y: 0, width: 2, height: 2))!) == 0 &&
+                               b === initial && reads == 0, "cena: cursor na origem"))
+                let live = try await select(false, nil, nil, frame)
+                let liveArea = try await select(false, rect, nil, frame)
+                report.append((live === later && liveArea === later && reads == 2, "cena: leitura ao vivo"))
+            } catch { report.append((false, error.localizedDescription)) }
+        }
+        sema.wait()
+        for (ok, name) in report { check(ok, name) }
     }
 
     // MARK: Imagens sintéticas

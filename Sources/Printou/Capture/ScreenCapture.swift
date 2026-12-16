@@ -13,6 +13,28 @@ struct WindowInfo {
     let frame: CGRect // coordenadas globais do Quartz
     let ownerName: String
     let title: String
+    let isPanel: Bool
+
+    func visibleRect(on screen: CGRect) -> CGRect {
+        frame.intersection(screen).offsetBy(dx: -screen.minX, dy: -screen.minY)
+    }
+}
+
+/// A mesma foto também serve a Área e Janela. Só desenhamos o cursor ao confirmar tela inteira.
+struct CaptureCursor {
+    let position: CGPoint // Quartz global
+    let hotSpot: CGPoint
+    let size: CGSize
+    let image: CGImage
+
+    @MainActor
+    static func current() -> CaptureCursor? {
+        let point = NSEvent.mouseLocation
+        let cursor = NSCursor.currentSystem ?? .arrow
+        guard let image = cursor.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return CaptureCursor(position: CGPoint(x: point.x, y: NSScreen.primaryHeight - point.y),
+                             hotSpot: cursor.hotSpot, size: cursor.image.size, image: image)
+    }
 }
 
 enum CaptureError: LocalizedError {
@@ -28,9 +50,7 @@ enum CaptureError: LocalizedError {
 }
 
 enum ScreenCapture {
-    static var ownPID: pid_t { ProcessInfo.processInfo.processIdentifier }
-
-    /// Janelas do Printou que devem aparecer nas capturas (ex.: a capa dos ícones da mesa).
+    /// Exceções ao filtro próprio da gravação (ex.: a capa dos ícones da mesa).
     nonisolated(unsafe) static var includedWindowIDs: Set<CGWindowID> = []
 
     static func content() async throws -> SCShareableContent {
@@ -41,18 +61,17 @@ enum ScreenCapture {
         content.displays.first { $0.displayID == screen.displayID }
     }
 
-    /// Filtro do monitor inteiro, sem as janelas do próprio Printou.
-    static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
-        let own = content.applications.filter { $0.processID == ownPID }
-        let included = content.windows.filter { includedWindowIDs.contains($0.windowID) }
-        return SCContentFilter(display: display, excludingApplications: own, exceptingWindows: included)
+    /// Não costurar um quadro antes de o sistema permitir excluir todos os controles da rolagem.
+    static func exclusions(in ids: [CGWindowID], controls: Set<CGWindowID>) -> Set<CGWindowID>? {
+        controls.isSubset(of: ids) ? controls : nil
     }
 
     /// Foto de um monitor. `sourceRect` está em pontos, com origem no topo esquerdo do monitor.
     static func snapshot(screen: NSScreen, content: SCShareableContent, sourceRect: CGRect? = nil,
-                         showsCursor: Bool = false) async throws -> CGImage {
+                         showsCursor: Bool = false, excluding: Set<CGWindowID> = []) async throws -> CGImage {
         guard let display = display(for: screen, in: content) else { throw CaptureError.displayNotFound }
-        let filter = filter(for: display, in: content)
+        let excluded = content.windows.filter { excluding.contains($0.windowID) }
+        let filter = SCContentFilter(display: display, excludingWindows: excluded)
         let scale = CGFloat(filter.pointPixelScale)
         let rect = sourceRect ?? CGRect(origin: .zero, size: filter.contentRect.size)
         let config = SCStreamConfiguration()
@@ -74,6 +93,25 @@ enum ScreenCapture {
         return result
     }
 
+    static func selectionImage(initial: CGImage, frame: CGRect, freeze: Bool, rect: CGRect?,
+                               cursor: CaptureCursor?, live: () async throws -> CGImage) async throws -> CGImage {
+        guard freeze else { return try await live() }
+        let scale = CGFloat(initial.width) / frame.width
+        if let rect {
+            guard !rect.isEmpty, let crop = initial.cropping(to: rect.scaled(scale).integral) else {
+                throw CaptureError.cropFailed
+            }
+            return crop
+        }
+        guard let cursor, frame.contains(cursor.position) else { return initial }
+        guard let ctx = makeTopLeftContext(width: initial.width, height: initial.height) else { throw CaptureError.cropFailed }
+        drawImageTopLeft(initial, in: CGRect(origin: .zero, size: initial.pixelSize), ctx: ctx)
+        let origin = cursor.position - frame.origin - cursor.hotSpot
+        drawImageTopLeft(cursor.image, in: CGRect(origin: origin, size: cursor.size).scaled(scale), ctx: ctx)
+        guard let image = ctx.makeImage() else { throw CaptureError.cropFailed }
+        return image
+    }
+
     /// Captura só a janela (mesmo se estiver coberta), com ou sem sombra.
     static func windowImage(id: CGWindowID, content: SCShareableContent, shadow: Bool) async throws -> (CGImage, CGFloat) {
         guard let window = content.windows.first(where: { $0.windowID == id }) else { throw CaptureError.windowNotFound }
@@ -92,13 +130,22 @@ enum ScreenCapture {
     }
 
     /// Janelas visíveis, da frente para trás (ordem do Quartz).
-    static func onScreenWindows() -> [WindowInfo] {
+    static func onScreenWindows(in content: SCShareableContent) -> [WindowInfo] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
+        let applications = Dictionary(uniqueKeysWithValues: content.windows.map {
+            ($0.windowID, $0.owningApplication?.bundleIdentifier ?? "")
+        })
+        return windowTargets(list, applications: applications)
+    }
+
+    static func windowTargets(_ list: [[String: Any]], applications: [CGWindowID: String]) -> [WindowInfo] {
         return list.compactMap { d in
-            guard (d[kCGWindowLayer as String] as? Int) == 0,
+            guard let layer = d[kCGWindowLayer as String] as? Int,
+                  (0...NSWindow.Level.popUpMenu.rawValue).contains(layer), layer != NSWindow.Level.mainMenu.rawValue,
                   let id = d[kCGWindowNumber as String] as? CGWindowID,
-                  let pid = d[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  let app = applications[id], app != "com.apple.dock", app != "com.apple.WindowManager",
+                  !includedWindowIDs.contains(id),
                   let boundsDict = d[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
                   bounds.width > 40, bounds.height > 40,
@@ -106,7 +153,8 @@ enum ScreenCapture {
             return WindowInfo(
                 id: id, frame: bounds,
                 ownerName: d[kCGWindowOwnerName as String] as? String ?? "",
-                title: d[kCGWindowName as String] as? String ?? ""
+                title: d[kCGWindowName as String] as? String ?? "",
+                isPanel: layer > 0
             )
         }
     }

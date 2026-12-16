@@ -50,7 +50,7 @@ final class CaptureCoordinator {
         case .restoreLastCapture: restoreLastCapture()
         case .captureArea: captureArea()
         case .capturePreviousArea: capturePreviousArea()
-        case .captureFullscreen: pickFullscreen()
+        case .captureFullscreen: captureArea(pickScreen: true)
         case .captureWindow: captureArea(startInWindowMode: true)
         case .selfTimer: captureFullscreen(delay: s.selfTimerSeconds)
         case .captureAreaCopy: captureArea(after: AfterCapture(copy: true))
@@ -93,55 +93,35 @@ final class CaptureCoordinator {
     // MARK: Fluxos de captura
 
     /// `imageHandler`: em vez de entregar a captura, devolve a imagem (ex.: adicionar no editor aberto).
-    func captureArea(purpose: SelectionPurpose = .screenshot, startInWindowMode: Bool = false, after: AfterCapture? = nil,
+    func captureArea(purpose: SelectionPurpose = .screenshot, startInWindowMode: Bool = false, pickScreen: Bool = false,
+                     after: AfterCapture? = nil,
                      imageHandler: ((CGImage?, CGFloat) -> Void)? = nil) {
         guard !busy, Permissions.ensureScreenCapture() else { imageHandler?(nil, 1); return }
         pendingImageHandler = imageHandler
         busy = true
         Task {
-            defer { busy = false }
+            defer {
+                busy = false
+                pendingImageHandler?(nil, 1)
+                pendingImageHandler = nil
+            }
             let s = Settings.shared
+            let freeze = s.freezeScreen
+            let showCursor = purpose == .screenshot && s.showCursorOnScreenshots
             let hidIcons = await DesktopIcons.hideForCapture()
             defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
             do {
-                let windows = ScreenCapture.onScreenWindows()
                 let content = try await ScreenCapture.content()
+                let windows = purpose.allowsWindowMode && !pickScreen ? ScreenCapture.onScreenWindows(in: content) : []
+                let cursor = freeze && showCursor ? CaptureCursor.current() : nil
                 let snapshots = try await ScreenCapture.snapshotAll(content: content)
                 let remember = (purpose == .allInOne && s.allInOneRemember) || (purpose == .record && s.recRememberSelection)
                 let session = SelectionSession(snapshots: snapshots, windows: windows, purpose: purpose,
-                                               startInWindowMode: startInWindowMode, freeze: s.freezeScreen,
-                                               initialSelection: remember ? lastArea : nil)
-                guard let result = await session.run() else {
-                    pendingImageHandler?(nil, 1)
-                    pendingImageHandler = nil
-                    return
-                }
-                try await handle(result, purpose: purpose, content: content, after: after)
-            } catch {
-                HUD.error(error.localizedDescription)
-            }
-        }
-    }
-
-    /// Tela inteira com escolha: mostra as telas, a que está com o mouse fica em destaque e o clique (ou ↩) captura.
-    func pickFullscreen() {
-        guard !busy, Permissions.ensureScreenCapture() else { return }
-        busy = true
-        Task {
-            defer { busy = false }
-            let hidIcons = await DesktopIcons.hideForCapture()
-            defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
-            do {
-                let content = try await ScreenCapture.content()
-                let snapshots = try await ScreenCapture.snapshotAll(content: content)
-                let session = SelectionSession(snapshots: snapshots, windows: [], purpose: .screenshot, startInWindowMode: false,
-                                               freeze: Settings.shared.freezeScreen, pickScreen: true)
-                guard case let .fullscreen(snap)? = await session.run() else { return }
-                // Foto nova da tela escolhida, sem a sobreposição e com o cursor conforme o ajuste.
-                try await Task.sleep(for: .milliseconds(80))
-                let image = try await ScreenCapture.snapshot(screen: snap.screen, content: content,
-                                                             showsCursor: Settings.shared.showCursorOnScreenshots)
-                deliver(image, scale: CGFloat(image.width) / snap.screen.frame.width)
+                                               startInWindowMode: startInWindowMode, freeze: freeze,
+                                               initialSelection: remember ? lastArea : nil, pickScreen: pickScreen)
+                guard let result = await session.run() else { return }
+                try await handle(result, purpose: purpose, content: content, after: after,
+                                 freeze: freeze, cursor: cursor, showCursor: showCursor)
             } catch {
                 HUD.error(error.localizedDescription)
             }
@@ -191,30 +171,48 @@ final class CaptureCoordinator {
         }
     }
 
-    private func handle(_ result: SelectionResult, purpose: SelectionPurpose, content: SCShareableContent, after: AfterCapture?) async throws {
+    private func handle(_ result: SelectionResult, purpose: SelectionPurpose, content: SCShareableContent,
+                        after: AfterCapture?, freeze: Bool, cursor: CaptureCursor?, showCursor: Bool) async throws {
+        func selectedImage(_ snap: ScreenSnapshot, _ rect: CGRect? = nil) async throws -> (CGImage, CGFloat) {
+            let image = try await ScreenCapture.selectionImage(initial: snap.image, frame: snap.screen.cgFrame,
+                                                               freeze: freeze, rect: rect, cursor: cursor) {
+                try await Task.sleep(for: .milliseconds(80)) // espera o seletor sair da tela
+                return try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: rect,
+                                                        showsCursor: rect == nil && showCursor)
+            }
+            return (image, freeze ? snap.scale : CGFloat(image.width) / (rect?.width ?? snap.screen.frame.width))
+        }
+
         switch result {
         case let .area(snap, rect):
             lastArea = (snap.screen.displayID, rect)
             switch purpose {
             case .screenshot:
-                let (image, scale) = try await areaImage(snap, rect, content: content)
+                let (image, scale) = try await selectedImage(snap, rect)
                 deliver(image, scale: scale, after: after)
             case let .text(lineBreaks):
-                let (image, _) = try await areaImage(snap, rect, content: content)
+                let (image, _) = try await selectedImage(snap, rect)
                 await TextRecognizer.recognizeAndCopy(image, keepLineBreaks: lineBreaks ?? Settings.shared.ocrKeepLineBreaks)
             case .record:
                 RecordingController.shared.prepare(screen: snap.screen, rect: rect)
             case .scrolling:
-                ScrollingCaptureSession(screen: snap.screen, rect: rect, content: content).start()
+                ScrollingCaptureSession(screen: snap.screen, rect: rect).start()
             case .allInOne:
-                let (image, scale) = try await areaImage(snap, rect, content: content)
+                let (image, scale) = try await selectedImage(snap, rect)
                 AllInOneBar.show(screen: snap.screen, rect: rect, image: image, scale: scale, content: content,
-                                 frozen: Settings.shared.freezeScreen ? snap.image : nil)
+                                  frozen: freeze ? snap.image : nil)
             }
-        case let .window(info):
-            var (image, scale) = try await ScreenCapture.windowImage(id: info.id, content: content, shadow: Settings.shared.windowShadow)
-            if !NSEvent.modifierFlags.contains(.shift) { // ⇧ = fundo transparente
-                image = WindowBackdrop.compose(image, scale: scale, screen: NSScreen.withMouse()) ?? image
+        case let .window(info, snap, transparent):
+            if freeze && info.isPanel {
+                let (image, scale) = try await selectedImage(snap, info.visibleRect(on: snap.screen.cgFrame))
+                deliver(image, scale: scale, after: after)
+                return
+            }
+            // Uma janela normal pode ter fechado enquanto o seletor estava aberto.
+            let current = try await ScreenCapture.content()
+            var (image, scale) = try await ScreenCapture.windowImage(id: info.id, content: current, shadow: Settings.shared.windowShadow)
+            if !transparent {
+                image = WindowBackdrop.compose(image, scale: scale, screen: snap.screen) ?? image
             }
             deliver(image, scale: scale, after: after)
         case let .fullscreen(snap):
@@ -222,20 +220,10 @@ final class CaptureCoordinator {
             case .record:
                 RecordingController.shared.prepare(screen: snap.screen, rect: nil)
             default:
-                deliver(snap.image, scale: snap.scale, after: after)
+                let (image, scale) = try await selectedImage(snap)
+                deliver(image, scale: scale, after: after)
             }
         }
-    }
-
-    /// Recorte da foto congelada ou, com a tela não congelada, uma foto nova da área.
-    private func areaImage(_ snap: ScreenSnapshot, _ rect: CGRect, content: SCShareableContent) async throws -> (CGImage, CGFloat) {
-        if Settings.shared.freezeScreen {
-            guard let image = snap.image.cropping(to: rect.scaled(snap.scale).integral) else { throw CaptureError.cropFailed }
-            return (image, snap.scale)
-        }
-        try await Task.sleep(for: .milliseconds(80)) // espera a sobreposição sumir
-        let image = try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: rect)
-        return (image, CGFloat(image.width) / rect.width)
     }
 
     // MARK: Saída

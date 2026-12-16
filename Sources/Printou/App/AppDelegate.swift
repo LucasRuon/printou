@@ -206,7 +206,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var title = a.title
         if a == .recordScreen { title = RecordingController.shared.isRecording ? "Parar gravação" : "Gravar tela" }
         if a == .captureText { title = "Capturar texto (OCR)" }
-        let item = ClosureMenuItem(title: title, symbol: symbol) { CaptureCoordinator.shared.perform(a) }
+        let item = ClosureMenuItem(title: title, symbol: symbol) {
+            // Deixe o menu encerrar o rastreamento antes de fotografar a cena.
+            DispatchQueue.main.async { CaptureCoordinator.shared.perform(a) }
+        }
         if let hk = Settings.shared.hotkeys[a], !hk.menuKeyEquivalent.isEmpty {
             item.keyEquivalent = hk.menuKeyEquivalent
             item.keyEquivalentModifierMask = hk.cocoaModifiers
