@@ -88,7 +88,8 @@ eh_printou "$MP/Printou.app" || erro "o DMG não contém o Printou.app."
 mkdir -p "$DEST"
 [ -w "$DEST" ] || SUDO="sudo"
 STAGE="$($SUDO mktemp -d "$DEST/.printou.XXXXXX")"
-$SUDO ditto "$MP/Printou.app" "$STAGE/Printou.app"
+# O FinderInfo do volume HFS+ invalida a verificação estrita se acompanhar a cópia.
+$SUDO /bin/cp -RX "$MP/Printou.app" "$STAGE/Printou.app"
 $SUDO codesign --verify --strict "$STAGE/Printou.app" || erro "a assinatura do app é inválida."
 $SUDO xattr -dr com.apple.quarantine "$STAGE/Printou.app" 2>/dev/null || true
 
