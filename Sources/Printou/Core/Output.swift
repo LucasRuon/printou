@@ -220,11 +220,11 @@ enum Sound {
 /// Ajustes aplicados à imagem antes de salvar: reduzir Retina para 1x e borda de 1 px.
 enum ImagePostProcess {
     @MainActor
-    static func apply(_ image: CGImage, scale: CGFloat) -> (CGImage, CGFloat) {
+    static func apply(_ image: CGImage, scale: CGFloat, skipBackground: Bool? = nil) -> (CGImage, CGFloat) {
         var img = image, s = scale
         // Fundo automático (⇧ ao capturar desliga).
         let name = Settings.shared.autoBackgroundPreset
-        if !name.isEmpty, !NSEvent.modifierFlags.contains(.shift),
+        if !name.isEmpty, !(skipBackground ?? NSEvent.modifierFlags.contains(.shift)),
            let preset = Settings.shared.backgroundPresets.first(where: { $0.name == name }),
            let framed = EditorDocument.applyBackground(EditorBackground(preset), to: img, pixelScale: s) {
             img = framed

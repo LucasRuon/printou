@@ -144,7 +144,7 @@ final class SelectionSession {
 
     func updateHover(globalCG p: CGPoint) {
         guard windowMode else { return }
-        let w = windows.first { $0.frame.contains(p) }
+        let w = WindowInfo.frontmost(in: windows, at: p)
         if w?.id != hoveredWindow?.id {
             hoveredWindow = w
             redraw()

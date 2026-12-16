@@ -22,7 +22,15 @@ final class ScrollingCaptureSession {
     private let screen: NSScreen
     private let rect: CGRect // pontos, topo esquerdo da tela
     private var source: (content: SCShareableContent, excluded: Set<CGWindowID>)?
-    private var inventoryAttempts = 0
+    private var failures = ReadFailures()
+
+    struct ReadFailures {
+        private var count = 0
+        mutating func shouldStop(afterSuccess success: Bool) -> Bool {
+            count = success ? 0 : count + 1
+            return count >= 5
+        }
+    }
     private var stitcher = DirectionalStitcher()
     private var timer: Timer?
     private var busy = false
@@ -76,26 +84,28 @@ final class ScrollingCaptureSession {
         guard !busy, active else { return nil }
         busy = true
         defer { busy = false }
-        // O inventário da seleção antecede os controles. Aguardar o primeiro inventário completo.
-        if source == nil {
-            // As faixas de AreaDimWindow ficam fora do recorte e não têm sombra.
-            guard let border, let panel, let previewPanel else { return nil }
-            let windows: [NSWindow] = [border, panel, previewPanel]
-            let controls = Set(windows.map { CGWindowID($0.windowNumber) })
-            inventoryAttempts += 1
-            guard let content = try? await ScreenCapture.content(),
-                  let excluded = ScreenCapture.exclusions(in: content.windows.map(\.windowID), controls: controls) else {
-                if active && inventoryAttempts >= 5 {
-                    stop()
-                    HUD.error("Não foi possível ocultar os controles da rolagem.")
-                }
-                return nil
+        let image: CGImage
+        do {
+            if source == nil {
+                // O inventário da seleção antecede os controles. As faixas escuras ficam fora do recorte.
+                guard let border, let panel, let previewPanel else { return nil }
+                let windows: [NSWindow] = [border, panel, previewPanel]
+                let content = try await ScreenCapture.content()
+                guard active else { return nil }
+                source = (content, Set(windows.map { CGWindowID($0.windowNumber) }))
             }
-            guard active else { return nil }
-            source = (content, excluded)
+            guard let source else { return nil }
+            image = try await ScreenCapture.snapshot(screen: screen, content: source.content,
+                                                     sourceRect: rect, excluding: source.excluded)
+            _ = failures.shouldStop(afterSuccess: true)
+        } catch {
+            source = nil
+            if active && failures.shouldStop(afterSuccess: false) {
+                stop()
+                HUD.error(error.localizedDescription)
+            }
+            return nil
         }
-        guard let source, let image = try? await ScreenCapture.snapshot(screen: screen, content: source.content,
-                                                                       sourceRect: rect, excluding: source.excluded) else { return nil }
         scale = CGFloat(image.width) / rect.width
         let result = await Task.detached(priority: .userInitiated) { [stitcher] in
             var s = stitcher

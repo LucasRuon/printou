@@ -175,10 +175,10 @@ final class CaptureCoordinator {
                         after: AfterCapture?, freeze: Bool, cursor: CaptureCursor?, showCursor: Bool) async throws {
         func selectedImage(_ snap: ScreenSnapshot, _ rect: CGRect? = nil) async throws -> (CGImage, CGFloat) {
             let image = try await ScreenCapture.selectionImage(initial: snap.image, frame: snap.screen.cgFrame,
-                                                               freeze: freeze, rect: rect, cursor: cursor) {
+                                                               freeze: freeze, rect: rect, cursor: cursor) { sourceRect in
                 try await Task.sleep(for: .milliseconds(80)) // espera o seletor sair da tela
-                return try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: rect,
-                                                        showsCursor: rect == nil && showCursor)
+                return try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: sourceRect,
+                                                        showsCursor: sourceRect == nil && showCursor)
             }
             return (image, freeze ? snap.scale : CGFloat(image.width) / (rect?.width ?? snap.screen.frame.width))
         }
@@ -205,7 +205,7 @@ final class CaptureCoordinator {
         case let .window(info, snap, transparent):
             if freeze && info.isPanel {
                 let (image, scale) = try await selectedImage(snap, info.visibleRect(on: snap.screen.cgFrame))
-                deliver(image, scale: scale, after: after)
+                deliver(image, scale: scale, after: after, skipBackground: transparent)
                 return
             }
             // Uma janela normal pode ter fechado enquanto o seletor estava aberto.
@@ -214,7 +214,7 @@ final class CaptureCoordinator {
             if !transparent {
                 image = WindowBackdrop.compose(image, scale: scale, screen: snap.screen) ?? image
             }
-            deliver(image, scale: scale, after: after)
+            deliver(image, scale: scale, after: after, skipBackground: transparent)
         case let .fullscreen(snap):
             switch purpose {
             case .record:
@@ -229,14 +229,14 @@ final class CaptureCoordinator {
     // MARK: Saída
 
     /// Aplica as preferências de "depois de capturar" (ou `after`, se informado) a uma imagem.
-    func deliver(_ raw: CGImage, scale rawScale: CGFloat, after: AfterCapture? = nil) {
+    func deliver(_ raw: CGImage, scale rawScale: CGFloat, after: AfterCapture? = nil, skipBackground: Bool? = nil) {
         if let handler = pendingImageHandler {
             pendingImageHandler = nil
             Sound.shutter()
             handler(raw, rawScale)
             return
         }
-        let (image, scale) = ImagePostProcess.apply(raw, scale: rawScale)
+        let (image, scale) = ImagePostProcess.apply(raw, scale: rawScale, skipBackground: skipBackground)
         let a = after ?? .fromSettings
         Sound.shutter()
         do {
