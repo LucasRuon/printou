@@ -21,7 +21,7 @@ enum SelectionPurpose: Equatable {
 enum SelectionResult {
     /// Retângulo em pontos, com origem no topo esquerdo da tela.
     case area(ScreenSnapshot, CGRect)
-    case window(WindowInfo)
+    case window(WindowInfo, ScreenSnapshot, transparent: Bool)
     case fullscreen(ScreenSnapshot)
 }
 
@@ -144,7 +144,7 @@ final class SelectionSession {
 
     func updateHover(globalCG p: CGPoint) {
         guard windowMode else { return }
-        let w = windows.first { $0.frame.contains(p) }
+        let w = WindowInfo.frontmost(in: windows, at: p)
         if w?.id != hoveredWindow?.id {
             hoveredWindow = w
             redraw()
@@ -247,7 +247,7 @@ final class SelectionView: NSView {
         }
         if session.windowMode {
             session.updateHover(globalCG: toGlobalCG(p))
-            if let w = session.hoveredWindow { session.finish(.window(w)) }
+            if let w = session.hoveredWindow { session.finish(.window(w, snap, transparent: event.modifierFlags.contains(.shift))) }
             return
         }
         dragStart = p

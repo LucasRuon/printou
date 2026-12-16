@@ -124,7 +124,7 @@ enum DesktopIcons {
             w.orderFrontRegardless()
             windows.append(w)
         }
-        // As janelas do Printou ficam fora das capturas; estas precisam entrar.
+        // Na gravação, só as janelas explicitamente incluídas do Printou entram.
         ScreenCapture.includedWindowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
     }
 
@@ -176,7 +176,7 @@ enum AllInOneBar {
             ("Texto", "text.viewfinder", run { Task { await TextRecognizer.recognizeAndCopy(image, keepLineBreaks: Settings.shared.ocrKeepLineBreaks) } }),
             ("Gravar", "record.circle", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content) } } }),
             ("GIF", "photo.stack", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content, asGIF: true) } } }),
-            ("Rolagem", "arrow.up.and.down.text.horizontal", run { if let content { ScrollingCaptureSession(screen: screen, rect: rect, content: content).start() } }),
+            ("Rolagem", "arrow.up.and.down.text.horizontal", run { if content != nil { ScrollingCaptureSession(screen: screen, rect: rect).start() } }),
         ]
         let panel = makeControlPanel(Bar(actions: actions, cancel: { close() }), near: cocoa, on: screen, onEscape: { close() })
         panel.level = NSWindow.Level(rawValue: backdrop.level.rawValue + 1)

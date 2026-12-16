@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Borda tracejada em volta da área sendo gravada ou rolada. Não recebe cliques
-/// e não aparece na captura (as janelas do Printou são excluídas).
+/// e fica fora da captura da própria operação.
 final class AreaBorderWindow: NSWindow {
     init(cocoaRect: CGRect, color: NSColor) {
         let frame = cocoaRect.insetBy(dx: -4, dy: -4)
@@ -118,7 +118,6 @@ enum Countdown {
 
 /// Escurece a tela inteira menos a área e bloqueia cliques fora dela.
 /// São quatro faixas em volta da área, então nada cobre a área: cliques e rolagem chegam ao app.
-/// Não aparece nas capturas (as janelas do Printou são excluídas).
 @MainActor
 final class AreaDimWindow {
     var onEscape: (() -> Void)?
