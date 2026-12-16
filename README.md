@@ -70,7 +70,11 @@ Requisitos: **macOS 26 (Tahoe) ou mais novo** e **Apple Silicon (arm64)**.
 curl -fsSL --retry 3 https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash
 ```
 
-Use o mesmo comando para instalar ou atualizar. Se a versão em **Aplicativos** já for igual ou mais recente, o script mantém a instalação. Caso contrário, baixa a última release, confere o SHA-256, copia o app para **Aplicativos**, remove a quarentena e abre o Printou.
+Use o mesmo comando para instalar ou atualizar. O script procura o Printou em `/Applications` e depois em `~/Applications`.
+
+- **Primeira instalação:** baixa a última versão e instala em `/Applications`.
+- **Versão anterior:** confere o SHA-256 e a assinatura da nova cópia antes de substituir a antiga na mesma pasta.
+- **Versão igual ou mais recente:** mantém a instalação válida, sem baixar o DMG nem fechar o app.
 
 Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.1 bash`.
 

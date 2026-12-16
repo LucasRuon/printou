@@ -9,10 +9,15 @@ set -euo pipefail
 
 REPO="LucasRuon/printou"
 DEST="${PRINTOU_DEST:-/Applications}"
+if [ -z "${PRINTOU_DEST:-}" ] && [ ! -e "$DEST/Printou.app" ] && [ -d "$HOME/Applications/Printou.app" ]; then
+  DEST="$HOME/Applications"
+fi
 APP="$DEST/Printou.app"
 
 erro() { echo "Erro: $*" >&2; exit 1; }
 info() { echo "▸ $*"; }
+eh_printou() { [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" = "app.printou.Printou" ]; }
+versao() { plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" 2>/dev/null; }
 
 [ "$(uname -s)" = "Darwin" ] || erro "o Printou é só para macOS."
 [ "$(uname -m)" = "arm64" ] || erro "o Printou exige Apple Silicon (arm64)."
@@ -29,25 +34,36 @@ else
 fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || erro "não consegui descobrir uma versão válida."
 
-# Uma versão explícita permite reinstalar ou voltar a uma versão anterior.
-if [ -z "${PRINTOU_VERSION:-}" ] && [ -x "$APP/Contents/MacOS/Printou" ]; then
-  ATUAL="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" 2>/dev/null || true)"
-  if [[ "$ATUAL" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && awk -v atual="$ATUAL" -v nova="$VERSION" 'BEGIN {
-    split(atual, a, "[.]"); split(nova, b, "[.]")
-    for (i = 1; i <= 3; i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 < b[i]+0)
-  }'; then
+if [ -e "$APP" ] || [ -L "$APP" ]; then
+  eh_printou "$APP" || erro "já existe outro item em $APP. Ele não foi alterado."
+  ATUAL="$(versao "$APP" || true)"
+  # Uma versão explícita permite reinstalar ou voltar a uma versão anterior.
+  if [ -z "${PRINTOU_VERSION:-}" ] && [[ "$ATUAL" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+     [ "$(printf '%s\n' "$ATUAL" "$VERSION" | sort -V | tail -n 1)" = "$ATUAL" ] &&
+     [ -x "$APP/Contents/MacOS/Printou" ] && codesign --verify --strict "$APP" 2>/dev/null; then
     info "Printou $ATUAL já está atualizado em $APP (última versão publicada: $VERSION)."
     exit 0
   fi
+  info "Atualizando o Printou ${ATUAL:-instalado} para $VERSION em ${DEST}…"
+else
+  info "Instalando o Printou $VERSION em ${DEST}…"
 fi
 
 NOME="Printou-$VERSION.dmg"
 BASE="https://github.com/$REPO/releases/download/v$VERSION"
 TMP="$(mktemp -d)"
 MP="$TMP/disco"
+STAGE=""
+SUDO=""
 mkdir -p "$MP"
 
 cleanup() {
+  if [ -n "$STAGE" ]; then
+    if [ ! -e "$APP" ] && $SUDO test -d "$STAGE/anterior.app"; then
+      $SUDO mv "$STAGE/anterior.app" "$APP" || erro "recupere o app anterior em $STAGE/anterior.app"
+    fi
+    $SUDO rm -rf "$STAGE"
+  fi
   hdiutil detach "$MP" -quiet -force 2>/dev/null || true
   rm -rf "$TMP"
 }
@@ -64,26 +80,31 @@ OBTIDO="$(shasum -a 256 "$TMP/$NOME" | awk '{print $1}')"
 
 info "Montando o disco…"
 hdiutil attach "$TMP/$NOME" -nobrowse -readonly -quiet -mountpoint "$MP" || erro "não consegui montar o DMG."
-[ -d "$MP/Printou.app" ] || erro "o DMG não contém o Printou.app."
-[ "$(plutil -extract CFBundleShortVersionString raw "$MP/Printou.app/Contents/Info.plist")" = "$VERSION" ] \
+eh_printou "$MP/Printou.app" || erro "o DMG não contém o Printou.app."
+[ "$(versao "$MP/Printou.app")" = "$VERSION" ] \
   || erro "o app no DMG não corresponde à versão $VERSION."
-codesign --verify --strict "$MP/Printou.app" || erro "a assinatura do app é inválida."
 
-if pgrep -x Printou >/dev/null 2>&1; then
+# Só trocar a instalação depois de copiar e validar a nova no mesmo volume.
+mkdir -p "$DEST"
+[ -w "$DEST" ] || SUDO="sudo"
+STAGE="$($SUDO mktemp -d "$DEST/.printou.XXXXXX")"
+$SUDO ditto "$MP/Printou.app" "$STAGE/Printou.app"
+$SUDO codesign --verify --strict "$STAGE/Printou.app" || erro "a assinatura do app é inválida."
+$SUDO xattr -dr com.apple.quarantine "$STAGE/Printou.app" 2>/dev/null || true
+
+if [ -d "$APP" ] && pgrep -x Printou >/dev/null 2>&1; then
   info "Fechando o Printou em execução…"
   osascript -e 'tell application "Printou" to quit' >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Printou >/dev/null 2>&1 || break; sleep 0.5; done
-  pkill -x Printou 2>/dev/null || true
+  if pgrep -x Printou >/dev/null 2>&1; then
+    erro "feche o Printou e execute o comando de novo."
+  fi
 fi
 
-info "Copiando para ${DEST}…"
-mkdir -p "$DEST"
-if [ -w "$DEST" ]; then SUDO=""; else SUDO="sudo"; fi
-$SUDO rm -rf "$APP"
-$SUDO ditto "$MP/Printou.app" "$APP"
-
-info "Liberando o app no macOS (removendo a quarentena)…"
-$SUDO xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+if [ -d "$APP" ]; then
+  $SUDO mv "$APP" "$STAGE/anterior.app"
+fi
+$SUDO mv "$STAGE/Printou.app" "$APP"
 
 info "Pronto: Printou $VERSION instalado em $APP"
 open "$APP"
