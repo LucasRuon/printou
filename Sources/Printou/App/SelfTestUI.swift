@@ -1055,6 +1055,11 @@ enum SelfTestUI {
             event?.flags = [.maskControl, .maskAlternate, .maskShift, .maskCommand, .maskSecondaryFn] // teclas F levam o fn
             event?.post(tap: .cghidEventTap)
         }
+        // Solta os modificadores no sistema: sem isto ⌃⌥⇧⌘ ficam presos para quem usa o Mac e para os testes seguintes.
+        let release = CGEvent(source: nil)
+        release?.type = .flagsChanged
+        release?.flags = []
+        release?.post(tap: .cghidEventTap)
     }
 
     private static func keyEvent(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags, _ type: NSEvent.EventType, _ window: NSWindow) -> NSEvent? {
