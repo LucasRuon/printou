@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    # Mesmo Xcode do Mac do Lucas: a imagem macos-26 (Swift 6.3) derruba o compilador no Prancheta.
+    # Mesmo Xcode usado localmente; a imagem macos-26 (Swift 6.3) derrubou o compilador no Prancheta.
     runs-on: xcode-27
     timeout-minutes: 30
     outputs:
