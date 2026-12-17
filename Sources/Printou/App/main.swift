@@ -9,7 +9,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--selftest") {
 }
 
 MainActor.assumeIsolated {
-    let app = NSApplication.shared
+    let app = PrintouApplication.shared // o teste com interface usa este mesmo app
+    if CommandLine.arguments.contains("--selftest-ui") { SelfTestUI.run(app) }
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

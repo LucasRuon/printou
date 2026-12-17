@@ -35,23 +35,36 @@ final class EditorDocument: ObservableObject {
     @Published var tool: AnnotationTool = .arrow { didSet { if tool != .select { selectedID = nil } } }
     @Published var color: CGColor = NSColor.systemRed.cgColor { didSet { applyStyleToSelection() } }
     @Published var lineWidth: CGFloat = 4 { didSet { applyStyleToSelection() } }
-    @Published var background: EditorBackground? { didSet { changed() } }
+    @Published var background: EditorBackground?
     /// Tamanho final da imagem exportada (redimensionar). `nil` = tamanho natural.
-    @Published var outputSize: CGSize? { didSet { changed() } }
+    @Published var outputSize: CGSize?
     @Published var counterStart = 1
     /// Zoom em relação ao tamanho real (1 = 100%). `nil` = ajustar à janela.
     @Published var zoom: CGFloat?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
-    @Published private(set) var changeCount = 0
 
     private var undoStack: [State] = []
     private var redoStack: [State] = []
     private var styleCheckpointID: UUID?
     private var effectsCache: EditorEffects?
 
-    var savedChangeCount = 0
-    var isDirty: Bool { changeCount != savedChangeCount }
+    private var savedContent: State
+    private var savedBackground: EditorBackground?
+    private var savedOutputSize: CGSize?
+
+    var isDirty: Bool {
+        base !== savedContent.base || cropRect != savedContent.cropRect ||
+        !annotations.elementsEqual(savedContent.annotations, by: { $0.hasSameContent(as: $1) }) ||
+        background != savedBackground || outputSize != savedOutputSize
+    }
+
+    /// Registra o conteúdo da abertura ou da última gravação, sem alterar o histórico.
+    func markSaved() {
+        savedContent = State(annotations: annotations, cropRect: cropRect, base: base)
+        savedBackground = background
+        savedOutputSize = outputSize
+    }
 
     private struct State {
         var annotations: [Annotation]
@@ -63,6 +76,7 @@ final class EditorDocument: ObservableObject {
         base = image
         self.pixelScale = max(1, pixelScale)
         cropRect = CGRect(origin: .zero, size: image.pixelSize)
+        savedContent = State(annotations: [], cropRect: CGRect(origin: .zero, size: image.pixelSize), base: image)
     }
 
     var fullRect: CGRect { CGRect(origin: .zero, size: base.pixelSize) }
@@ -77,6 +91,12 @@ final class EditorDocument: ObservableObject {
     var naturalSize: CGSize {
         let p = paddingPx
         return CGSize(width: cropRect.width + 2 * p, height: cropRect.height + 2 * p)
+    }
+
+    /// Redimensiona a saída; o próprio tamanho natural volta a ser "sem redimensionar".
+    func resizeOutput(to size: CGSize) {
+        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        outputSize = s.width >= 1 && s.height >= 1 && s != naturalSize ? s : nil
     }
 
     /// Coloca uma imagem ao lado da atual (à direita) e aumenta a tela para caber.
@@ -166,7 +186,6 @@ final class EditorDocument: ObservableObject {
     }
 
     private func changed() {
-        changeCount += 1
         canUndo = !undoStack.isEmpty
         canRedo = !redoStack.isEmpty
     }

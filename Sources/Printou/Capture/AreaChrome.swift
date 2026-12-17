@@ -57,6 +57,7 @@ func makeControlPanel<V: View>(_ view: V, near cocoaRect: CGRect, on screen: NSS
     panel.hasShadow = true
     panel.level = .statusBar
     panel.isMovableByWindowBackground = true
+    panel.worksWhenModal = true // os controles respondem mesmo com um diálogo aberto
     panel.isReleasedWhenClosed = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.contentView = hosting
@@ -167,6 +168,7 @@ final class AreaDimWindow {
         var canKey = false
         var onEscape: (() -> Void)?
         override var canBecomeKey: Bool { canKey }
+        override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
         override func cancelOperation(_ sender: Any?) { onEscape?() }
     }
 

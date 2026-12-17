@@ -135,7 +135,11 @@ final class SelectionSession {
     func finish(_ result: SelectionResult?) {
         guard let continuation else { return }
         self.continuation = nil
-        for w in overlayWindows { w.orderOut(nil) }
+        for w in overlayWindows {
+            w.orderOut(nil)
+            // Com um diálogo modal aberto, a janela fechada ainda vive e recebe o movimento do mouse.
+            w.contentView = nil
+        }
         overlayWindows.removeAll()
         views.removeAll()
         NSCursor.arrow.set()
@@ -162,11 +166,12 @@ final class SelectionSession {
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
 }
 
 final class SelectionView: NSView {
     private let snap: ScreenSnapshot
-    private unowned let session: SelectionSession
+    private let session: SelectionSession // o ciclo com a sessão acaba em `finish`
     private var dragStart: CGPoint?
     private var selection: CGRect?
     private var spaceHeld = false

@@ -74,7 +74,7 @@ struct PrintouProject: Codable {
         doc.background = background.map(EditorBackground.init)
         doc.outputSize = outputSize
         doc.counterStart = counterStart
-        doc.savedChangeCount = doc.changeCount
+        doc.markSaved()
         return doc
     }
 }

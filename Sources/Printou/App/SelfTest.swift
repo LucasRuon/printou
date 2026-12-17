@@ -13,6 +13,7 @@ enum SelfTest {
         print("Printou selftest → \(outputDir.path)")
         testCaptureScene()
         if CommandLine.arguments.contains("--capture-only") { return failures == 0 ? 0 : 1 }
+        testEditorDirty()
         testStitcher(outputDir, stickyHeader: false)
         testStitcher(outputDir, stickyHeader: true)
         testStitcherRejectsUnrelated()
@@ -34,6 +35,137 @@ enum SelfTest {
     private static func check(_ ok: Bool, _ name: String, _ detail: String = "") {
         print("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
         if !ok { failures += 1 }
+    }
+
+    private static func testEditorDirty() {
+        let image = makeTopLeftContext(width: 100, height: 80)!.makeImage()!
+        func document() -> EditorDocument { EditorDocument(image: image, pixelScale: 1) }
+        let a = Annotation(kind: .spotlight, color: CGColor(gray: 0, alpha: 1), width: 4,
+                           start: CGPoint(x: 10, y: 10), end: CGPoint(x: 30, y: 30))
+        var results: [Bool] = []
+        let opening = document()
+        results.append(!opening.isDirty)
+        opening.add(a)
+        results.append(opening.isDirty)
+        opening.undo()
+        results.append(!opening.isDirty)
+        opening.add(a)
+        opening.add(a)
+        opening.undo()
+        results.append(opening.isDirty)
+        opening.undo()
+        results.append(!opening.isDirty)
+        opening.redo()
+        results.append(opening.isDirty)
+        let deletion = document()
+        deletion.add(a)
+        deletion.selectedID = a.id
+        deletion.deleteSelected()
+        results.append(!deletion.isDirty && deletion.annotations.isEmpty)
+        check(results.allSatisfy { $0 }, "alterado: compara com a abertura")
+
+        let saved = document()
+        saved.add(a)
+        saved.markSaved()
+        results = [!saved.isDirty]
+        saved.add(a)
+        results.append(saved.isDirty)
+        saved.undo()
+        results.append(!saved.isDirty)
+        saved.undo()
+        results.append(saved.isDirty)
+        saved.redo()
+        results.append(!saved.isDirty)
+        check(results.allSatisfy { $0 }, "alterado: compara com a última gravação")
+
+        let content = document()
+        content.background = EditorBackground()
+        results = [content.isDirty]
+        content.background = nil
+        results.append(!content.isDirty)
+        content.checkpoint()
+        content.cropRect = CGRect(x: 10, y: 10, width: 50, height: 40)
+        results.append(content.isDirty)
+        content.resetCrop()
+        results.append(!content.isDirty)
+        content.outputSize = CGSize(width: 50, height: 40)
+        results.append(content.isDirty)
+        content.outputSize = nil
+        results.append(!content.isDirty)
+        content.resizeOutput(to: CGSize(width: 50, height: 40))
+        results.append(content.isDirty && content.outputSize == CGSize(width: 50, height: 40))
+        content.resizeOutput(to: CGSize(width: 100, height: 80)) // aplicar o tamanho original
+        results.append(!content.isDirty && content.outputSize == nil)
+        check(results.allSatisfy { $0 }, "alterado: fundo, corte e tamanho")
+
+        let expanded = document()
+        let originalSize = expanded.base.pixelSize
+        expanded.add(a)
+        expanded.expandCanvas(toInclude: CGRect(x: -20, y: -10, width: 160, height: 120))
+        results = [expanded.isDirty, expanded.base.pixelSize != originalSize]
+        expanded.undo()
+        results.append(!expanded.isDirty && expanded.base.pixelSize == originalSize && expanded.base === image)
+        // Com corte, crescer para a direita só troca a imagem base.
+        let wider = document()
+        wider.checkpoint()
+        wider.cropRect = CGRect(x: 10, y: 10, width: 50, height: 40)
+        wider.markSaved()
+        wider.expandCanvas(toInclude: CGRect(x: 0, y: 0, width: 160, height: 80))
+        results.append(wider.isDirty && wider.cropRect == CGRect(x: 10, y: 10, width: 50, height: 40))
+        check(results.allSatisfy { $0 }, "alterado: tela que cresceu")
+
+        let tools = document()
+        tools.tool = .highlighter
+        results = [!tools.isDirty]
+        tools.zoom = 2
+        results.append(!tools.isDirty)
+        tools.color = CGColor(gray: 1, alpha: 1)
+        results.append(!tools.isDirty)
+        tools.lineWidth = 10
+        results.append(!tools.isDirty)
+        var plain = a
+        plain.width = tools.pixelWidth // assim só a cor muda abaixo
+        tools.add(plain)
+        tools.markSaved()
+        tools.selectedID = a.id
+        results.append(!tools.isDirty)
+        tools.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1)
+        results.append(tools.isDirty && tools.annotations[0].width == plain.width)
+        check(results.allSatisfy { $0 }, "alterado: o que não conta")
+
+        // Cada campo que muda o desenho conta sozinho.
+        let edits: [(String, (inout Annotation) -> Void)] = [
+            ("tipo", { $0.kind = .blur }), ("cor", { $0.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1) }), ("espessura", { $0.width += 1 }),
+            ("início", { $0.start.x += 1 }), ("fim", { $0.end.y += 1 }), ("pontos", { $0.points = [CGPoint(x: 1, y: 1)] }),
+            ("texto", { $0.text = "oi" }), ("fonte", { $0.fontSize += 1 }), ("número", { $0.number += 1 }),
+            ("imagem", { $0.image = makeTopLeftContext(width: 4, height: 4)?.makeImage() }),
+        ]
+        let missed = edits.filter { edit in
+            let doc = document()
+            doc.add(a)
+            doc.markSaved()
+            edit.1(&doc.annotations[0])
+            return !doc.isDirty
+        }.map(\.0)
+        check(missed.isEmpty, "alterado: cada campo do objeto", missed.joined(separator: ", "))
+
+        let projectDoc = document()
+        projectDoc.add(a)
+        projectDoc.cropRect = CGRect(x: 5, y: 5, width: 60, height: 40)
+        projectDoc.background = EditorBackground()
+        projectDoc.outputSize = CGSize(width: 120, height: 80)
+        if let project = PrintouProject(doc: projectDoc), let reopened = project.makeDocument() {
+            results = [!reopened.isDirty, reopened.annotations.count == 1,
+                       reopened.cropRect == projectDoc.cropRect, reopened.background == projectDoc.background,
+                       reopened.outputSize == projectDoc.outputSize]
+            reopened.add(a)
+            results.append(reopened.isDirty)
+            reopened.undo()
+            results.append(!reopened.isDirty)
+            check(results.allSatisfy { $0 }, "alterado: projeto reaberto")
+        } else {
+            check(false, "alterado: projeto reaberto")
+        }
     }
 
     private static func testCaptureScene() {

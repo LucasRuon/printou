@@ -148,7 +148,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 guard let project = PrintouProject(doc: doc) else { throw CaptureError.cropFailed }
                 try project.write(to: projectURL)
                 item.image = image
-                doc.savedChangeCount = doc.changeCount
+                doc.markSaved()
                 return true
             } catch {
                 HUD.error("Não consegui salvar o projeto: \(error.localizedDescription)")
@@ -164,7 +164,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
             item.image = image
             History.add(item.fileURL)
-            doc.savedChangeCount = doc.changeCount
+            doc.markSaved()
             window?.title = item.fileURL.lastPathComponent
             return true
         } catch {
@@ -193,7 +193,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                     guard let project = PrintouProject(doc: self.doc) else { throw CaptureError.cropFailed }
                     try project.write(to: url)
                     self.projectURL = url
-                    self.doc.savedChangeCount = self.doc.changeCount
+                    self.doc.markSaved()
                     History.add(url)
                     HUD.show("Projeto salvo: dá para editar depois")
                 } catch {
@@ -206,7 +206,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 self.item.fileURL = url
                 self.item.isInUserFolder = true
                 self.item.image = image
-                self.doc.savedChangeCount = self.doc.changeCount
+                self.doc.markSaved()
                 History.add(url)
                 window.title = url.lastPathComponent
             } catch {
@@ -283,21 +283,33 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Janela
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard doc.isDirty else { return true }
+        sender.makeFirstResponder(canvas) // confirma o texto em edição antes de decidir
+        let dirty = doc.isDirty
+        EditorLog.close(window: sender, asked: dirty)
+        guard dirty else { return true }
+        askToSave(on: sender)
+        return false
+    }
+
+    /// A pergunta fica presa a esta janela: não some atrás de outras nem bloqueia o resto do app.
+    private func askToSave(on window: NSWindow) {
         let alert = NSAlert()
         alert.messageText = "Salvar as alterações?"
         alert.informativeText = "Se você fechar sem salvar, as anotações serão perdidas."
         alert.addButton(withTitle: "Salvar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}" // o AppKit só liga o Esc a "Cancel"
         alert.addButton(withTitle: "Descartar")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            guard let image = rendered() else { return false }
-            return save(image: image)
-        case .alertThirdButtonReturn:
-            return true
-        default:
-            return false
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                guard let image = self.rendered(), self.save(image: image) else { return }
+                window.close()
+            case .alertThirdButtonReturn:
+                window.close()
+            default:
+                break
+            }
         }
     }
 
@@ -577,7 +589,7 @@ private struct ResizePopover: View {
                     let size = percent
                         ? CGSize(width: natural.width * width / 100, height: natural.height * height / 100)
                         : CGSize(width: width, height: height)
-                    doc.outputSize = size.width >= 1 && size.height >= 1 ? CGSize(width: size.width.rounded(), height: size.height.rounded()) : nil
+                    doc.resizeOutput(to: size)
                 }
                 .keyboardShortcut(.defaultAction)
             }

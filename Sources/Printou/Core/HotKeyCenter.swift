@@ -22,7 +22,7 @@ final class HotKeyCenter {
             )
             guard status == noErr else { return status }
             let id = hotKeyID.id
-            DispatchQueue.main.async { HotKeyCenter.shared.fire(id) }
+            MainLoop.run { HotKeyCenter.shared.fire(id) }
             return noErr
         }, 1, &spec, nil, nil)
     }

@@ -68,7 +68,7 @@ final class ScrollingCaptureSession {
                                  near: cocoa, on: screen, onEscape: { [weak self] in self?.cancel() })
         previewPanel = makePreviewPanel(near: cocoa)
         tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 0.2) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
     }

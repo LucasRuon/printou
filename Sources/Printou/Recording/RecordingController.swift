@@ -182,7 +182,7 @@ final class RecordingController: ObservableObject {
             studio = StudioEventRecorder(area: cocoa)
             studio?.start()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 0.5) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         if s.recHideCursorIdle || s.recHideCursorTyping, options.showsCursor {
@@ -534,7 +534,7 @@ final class CursorHider {
             Task { @MainActor in self?.moved() }
         }
         if idle {
-            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            timer = Timer.repeating(every: 0.5) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.visible, Date().timeIntervalSince(self.lastMove) > 2 else { return }
                     self.update(false)
