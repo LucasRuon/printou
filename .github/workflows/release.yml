@@ -1,0 +1,145 @@
+name: Release
+
+# Pull requests: autoteste, DMG de teste e falha quando o DMG muda sem versão nova.
+# Push na main: quando a versão ainda não tem release, gera o DMG e publica a release
+# com o DMG, o .sha256 e o install.sh.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # Mesmo Xcode usado localmente; a imagem macos-26 (Swift 6.3) derrubou o compilador no Prancheta.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Planejar a release
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          RELEASE_PLAN_NO_RELEASE: ${{ contains(github.event.pull_request.labels.*.name, 'no-release') && '1' || '' }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/release-plan.sh HEAD "origin/$BASE_REF"
+          else
+            scripts/release-plan.sh HEAD
+          fi
+
+      - name: Escolher o Xcode mais novo
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          swift --version
+
+      - name: Testes dos scripts de release
+        run: bash Tests/release-tests.sh
+
+      - name: Autoteste
+        run: |
+          swift build
+          log="$RUNNER_TEMP/selftest.log"
+          .build/debug/Printou --selftest "$RUNNER_TEMP/printou-selftest" 2>&1 | tee "$log" || true
+          # O OCR do Vision não roda na máquina virtual do runner (CRImageReaderError 9);
+          # só essa falha é tolerada. Qualquer outra, ou o autoteste sem resultado, reprova.
+          grep -q '^RESULTADO: ' "$log" || { echo "::error::O autoteste terminou sem RESULTADO."; exit 1; }
+          if grep '^FAIL ' "$log" | grep -v '^FAIL  OCR em português — .*CRImageReaderError error 9'; then
+            echo "::error::O autoteste falhou."; exit 1
+          fi
+          if grep -q '^FAIL ' "$log"; then
+            echo "::warning::OCR em português não roda na VM do runner; conferido só localmente."
+          fi
+
+      - name: Gerar o DMG
+        env:
+          PRINTOU_EXIGIR_DMG_ESTILIZADO: ${{ steps.plan.outputs.publish == 'true' && '1' || '' }}
+        run: ./scripts/make-dmg.sh
+
+      - name: Conferir o build da release
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          app=build/Printou.app
+          built=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
+          [ "$built" = "$VERSION" ] || { echo "::error::Versão gerada $built difere de $VERSION."; exit 1; }
+          if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q get-task-allow; then
+            echo "::error::O app saiu com get-task-allow; não publicar."; exit 1
+          fi
+          codesign --verify --strict "$app"
+          (cd build && shasum -a 256 -c "Printou-$VERSION.dmg.sha256")
+          bash -n scripts/install.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: |
+            build/Printou-${{ steps.plan.outputs.version }}.dmg
+            build/Printou-${{ steps.plan.outputs.version }}.dmg.sha256
+            scripts/install.sh
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmg
+          path: dist
+
+      - name: Publicar a release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::A release $TAG já existe; não mexo nela."
+            exit 1
+          fi
+          dmg=$(find dist -name "Printou-$VERSION.dmg")
+          installer=$(find dist -name install.sh)
+          (cd "$(dirname "$dmg")" && sha256sum -c "Printou-$VERSION.dmg.sha256")
+          sha=$(awk '{print $1; exit}' "$dmg.sha256")
+          python3 scripts/release-notes.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" --sha256 "$sha" > notes.md
+          cat notes.md
+          gh release create "$TAG" "$dmg" "$dmg.sha256" "$installer" --target "$GITHUB_SHA" \
+            --title "Printou $VERSION" --notes-file notes.md --latest
+
+      - name: Conferir a release publicada
+        run: |
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG" ]
+          mkdir check
+          gh release download "$TAG" --dir check
+          (cd check && sha256sum -c "Printou-$VERSION.dmg.sha256" && bash -n install.sh)

@@ -156,6 +156,17 @@ cp -f .build/debug/Printou .build/debug/PrintouTeste
 
 Issues e PRs são bem-vindos. Antes de abrir um PR, rode o autoteste. O que falta está no [roadmap](docs/ROADMAP.md).
 
+### Releases
+
+As releases saem sozinhas no merge. O `.github/workflows/release.yml` roda o autoteste e gera o `.dmg` em todo PR, e falha quando o PR muda o que vai no `.dmg` (`Sources/`, `Resources/`, `Package.swift`, scripts de build, DMG e `install.sh`) mantendo uma versão que já tem release. Nesse caso, suba `CFBundleShortVersionString` e `CFBundleVersion` em `Resources/Info.plist`, ou ponha o label `no-release` se o conteúdo do `.dmg` não muda.
+
+Quando um merge na `main` traz uma versão sem release, o workflow gera o `.dmg` e publica a release com o `.dmg`, o `.sha256` e o `install.sh`. As notas saem da seção `## Notas da release` de cada PR mesclado desde a última versão; PR sem essa seção fica de fora.
+
+```markdown
+## Notas da release
+- **Captura de janela:** agora inclui a sombra.
+```
+
 ## Licença e avisos
 
 [MIT](LICENSE). O Printou é um projeto independente, inspirado em apps de captura de tela do macOS, e não tem relação com nenhum deles. Todo o código, ícone e textos são originais deste projeto. Marcas citadas pertencem aos seus donos.
