@@ -530,7 +530,7 @@ enum SelfTestUI {
                 CaptureCoordinator.shared.perform(.annotateOpenFile)
             }) else { throw Problem("⌃⌥⇧⌘F18 ou F19 já está em uso") }
             let menu = NSMenu()
-            menu.addItem(ClosureMenuItem(title: "Abrir…", symbol: nil) { CaptureCoordinator.shared.perform(.annotateOpenFile) })
+            menu.addItem(AppDelegate.action(.annotateOpenFile, symbol: "pencil.and.outline")) // o item do menu de verdade
             for (name, open) in [("atalho", { pressGlobal(kVK_F18) }), ("menu", { menu.performActionForItem(at: 0) })] {
                 open()
                 try await wait("\(name): \"Abrir imagem\" aberto") { NSApp.modalWindow is NSOpenPanel }

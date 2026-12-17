@@ -157,32 +157,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menu === statusMenu else { return }
         menu.removeAllItems()
 
-        menu.addItem(action(.allInOne, symbol: "1.circle"))
-        menu.addItem(action(.captureArea, symbol: "viewfinder"))
-        menu.addItem(action(.capturePreviousArea, symbol: "arrow.counterclockwise"))
-        menu.addItem(action(.captureFullscreen, symbol: "display"))
-        menu.addItem(action(.captureWindow, symbol: "macwindow"))
-        menu.addItem(action(.scrollingCapture, symbol: "arrow.down"))
-        menu.addItem(action(.selfTimer, symbol: "timer"))
-        menu.addItem(action(.captureText, symbol: "textformat"))
-        menu.addItem(action(.recordScreen, symbol: "video"))
+        menu.addItem(Self.action(.allInOne, symbol: "1.circle"))
+        menu.addItem(Self.action(.captureArea, symbol: "viewfinder"))
+        menu.addItem(Self.action(.capturePreviousArea, symbol: "arrow.counterclockwise"))
+        menu.addItem(Self.action(.captureFullscreen, symbol: "display"))
+        menu.addItem(Self.action(.captureWindow, symbol: "macwindow"))
+        menu.addItem(Self.action(.scrollingCapture, symbol: "arrow.down"))
+        menu.addItem(Self.action(.selfTimer, symbol: "timer"))
+        menu.addItem(Self.action(.captureText, symbol: "textformat"))
+        menu.addItem(Self.action(.recordScreen, symbol: "video"))
         menu.addItem(.separator())
-        let icons = action(.toggleDesktopIcons, symbol: "eye.slash")
+        let icons = Self.action(.toggleDesktopIcons, symbol: "eye.slash")
         icons.title = "Ocultar ícones da mesa"
         menu.addItem(icons)
         menu.addItem(.separator())
-        let open = action(.annotateOpenFile, symbol: "pencil.and.outline")
+        let open = Self.action(.annotateOpenFile, symbol: "pencil.and.outline")
         open.title = "Abrir…"
         menu.addItem(open)
-        let clip = action(.annotateClipboard, symbol: "doc.on.clipboard")
+        let clip = Self.action(.annotateClipboard, symbol: "doc.on.clipboard")
         clip.title = "Abrir da área de transferência"
         menu.addItem(clip)
-        let pin = action(.pinChooseImage, symbol: "pin")
+        let pin = Self.action(.pinChooseImage, symbol: "pin")
         pin.title = "Fixar na tela…"
         menu.addItem(pin)
         menu.addItem(.separator())
 
-        let history = action(.openCaptureHistory, symbol: "clock.arrow.circlepath")
+        let history = Self.action(.openCaptureHistory, symbol: "clock.arrow.circlepath")
         history.title = "Histórico de capturas…"
         menu.addItem(history)
         if PinWindow.hasLocked {
@@ -202,13 +202,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
-    private func action(_ a: HotkeyAction, symbol: String) -> NSMenuItem {
+    static func action(_ a: HotkeyAction, symbol: String) -> NSMenuItem {
         var title = a.title
         if a == .recordScreen { title = RecordingController.shared.isRecording ? "Parar gravação" : "Gravar tela" }
         if a == .captureText { title = "Capturar texto (OCR)" }
         let item = ClosureMenuItem(title: title, symbol: symbol) {
-            // Deixe o menu encerrar o rastreamento antes de fotografar a cena.
-            MainLoop.run { CaptureCoordinator.shared.perform(a) }
+            CaptureCoordinator.shared.perform(a) // o item já espera o menu sair da tela
         }
         if let hk = Settings.shared.hotkeys[a], !hk.menuKeyEquivalent.isEmpty {
             item.keyEquivalent = hk.menuKeyEquivalent
