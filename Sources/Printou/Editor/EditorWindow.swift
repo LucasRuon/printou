@@ -148,7 +148,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 guard let project = PrintouProject(doc: doc) else { throw CaptureError.cropFailed }
                 try project.write(to: projectURL)
                 item.image = image
-                doc.savedChangeCount = doc.changeCount
+                doc.markSaved()
                 return true
             } catch {
                 HUD.error("Não consegui salvar o projeto: \(error.localizedDescription)")
@@ -164,7 +164,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
             item.image = image
             History.add(item.fileURL)
-            doc.savedChangeCount = doc.changeCount
+            doc.markSaved()
             window?.title = item.fileURL.lastPathComponent
             return true
         } catch {
@@ -193,7 +193,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                     guard let project = PrintouProject(doc: self.doc) else { throw CaptureError.cropFailed }
                     try project.write(to: url)
                     self.projectURL = url
-                    self.doc.savedChangeCount = self.doc.changeCount
+                    self.doc.markSaved()
                     History.add(url)
                     HUD.show("Projeto salvo: dá para editar depois")
                 } catch {
@@ -206,7 +206,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 self.item.fileURL = url
                 self.item.isInUserFolder = true
                 self.item.image = image
-                self.doc.savedChangeCount = self.doc.changeCount
+                self.doc.markSaved()
                 History.add(url)
                 window.title = url.lastPathComponent
             } catch {

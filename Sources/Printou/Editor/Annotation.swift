@@ -93,6 +93,14 @@ struct Annotation: Identifiable {
     /// Para objetos de imagem (várias capturas na mesma tela).
     var image: CGImage?
 
+    /// Compara o desenho; a identidade usada pela seleção não muda o conteúdo.
+    func hasSameContent(as other: Annotation) -> Bool {
+        kind == other.kind && color == other.color && width == other.width &&
+        start == other.start && end == other.end && points == other.points &&
+        text == other.text && fontSize == other.fontSize && number == other.number &&
+        image === other.image
+    }
+
     var rect: CGRect { CGRect(p1: start, p2: end) }
 
     var counterDiameter: CGFloat { max(26, width * 6) }
