@@ -520,7 +520,7 @@ enum SelfTestUI {
         }
 
         // O diálogo nasce de um atalho ou do menu do app, e não de um clique numa janela.
-        await test("ui: atalho global com diálogo aberto pelo app") {
+        await test("ui: diálogo do app não segura o atalho") {
             let all = UInt32(controlKey | optionKey | shiftKey | cmdKey)
             let shot: UInt32 = 9_998, opener: UInt32 = 9_999
             defer { for id in [shot, opener] { HotKeyCenter.shared.unregister(id: id) } }
