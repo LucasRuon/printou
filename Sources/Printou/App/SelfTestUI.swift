@@ -41,6 +41,7 @@ enum SelfTestUI {
             exit(1)
         }
         configure()
+        SelectionSession.warmUp() // como o app faz ao abrir
 
         let doomed = work
         DispatchQueue.global().asyncAfter(deadline: .now() + timeLimit) {
@@ -685,9 +686,18 @@ enum SelfTestUI {
             try await goToOtherApp()
             pressGlobal(kVK_F19)
             _ = try await waitTimed("o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
-            // Sem clique antes e sem esperar a ativação: o primeiro gesto do sistema já é o arraste.
+            // Sem clique antes e sem esperar a ativação: o primeiro gesto do sistema já é o arraste,
+            // 100 ms depois de o seletor aparecer (ninguém reage antes disso; o clique mais cedo é o teste seguinte).
+            try await pause(100)
             let a = CGPoint(x: screen.cgFrame.minX + area.minX, y: screen.cgFrame.minY + area.minY)
             let b = CGPoint(x: screen.cgFrame.minX + area.maxX, y: screen.cgFrame.minY + area.maxY)
+            // Diagnóstico: o que chegou a este processo, e se o Printou já estava ativo.
+            var arrived: [String] = []
+            let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { event in
+                arrived.append("\(event.type.rawValue)@\(event.window is OverlayWindow ? "seletor" : String(describing: event.window.map { type(of: $0) }))/ativo=\(NSApp.isActive)")
+                return event
+            }
+            defer { if let monitor { NSEvent.removeMonitor(monitor) } }
             postSystemMouse(.leftMouseDown, a)
             for t in [0.25, 0.5, 0.75, 1.0] {
                 try await pause(16)
@@ -695,9 +705,47 @@ enum SelfTestUI {
             }
             try await pause(16)
             postSystemMouse(.leftMouseUp, b)
-            try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty }
+            do { try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty } } catch {
+                throw Problem("\(error) — eventos recebidos: \(arrived.isEmpty ? "nenhum" : arrived.joined(separator: ", "))")
+            }
             try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
                                     "primeiro arraste")
+        }
+
+        await test("seletor: clique cedo não trava o seletor") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            let screen = NSScreen.screens[0]
+            let area = CGRect(x: 100, y: 120, width: 213, height: 141) // pontos, topo esquerdo da tela
+            let a = CGPoint(x: screen.cgFrame.minX + area.minX, y: screen.cgFrame.minY + area.minY)
+            let b = CGPoint(x: screen.cgFrame.minX + area.maxX, y: screen.cgFrame.minY + area.maxY)
+            @MainActor func systemDrag() async throws {
+                postSystemMouse(.leftMouseDown, a)
+                for t in [0.25, 0.5, 0.75, 1.0] {
+                    try await pause(16)
+                    postSystemMouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+                }
+                try await pause(16)
+                postSystemMouse(.leftMouseUp, b)
+            }
+            for otherApp in [true, false] {
+                let name = otherApp ? "com outro app ativo" : "com o Printou ativo"
+                if otherApp { try await goToOtherApp() } else { try await activate() }
+                pressGlobal(kVK_F19)
+                _ = try await waitTimed("\(name): o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
+                try await systemDrag() // no mesmo instante em que o seletor aparece
+                try await pause(300)
+                if !overlays.isEmpty {
+                    // O clique chegou antes de o sistema registrar o seletor: ele continua utilizável.
+                    expect(overlays.count == NSScreen.screens.count, "\(name): o seletor continua em todas as telas")
+                    expect(NSApp.isActive, "\(name): o Printou volta a ficar ativo")
+                    expect(NSApp.keyWindow is OverlayWindow, "\(name): o seletor fica com o teclado")
+                    try await systemDrag()
+                }
+                try await wait("\(name): soltar o mouse fecha o seletor") { overlays.isEmpty }
+                try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor), name)
+                removeCaptures()
+            }
         }
 
         await test("seletor: cursor em cruz desde o início") {

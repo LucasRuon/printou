@@ -47,6 +47,7 @@ final class SelectionSession {
     /// Grava `seletor pronto` quando o seletor está em todos os monitores.
     private let timing: SelectorTiming?
     private var activeObserver: NSObjectProtocol?
+    private var resignObserver: NSObjectProtocol?
 
     init(snapshots: [ScreenSnapshot], windows: [WindowInfo], purpose: SelectionPurpose, startInWindowMode: Bool,
          freeze: Bool = true, initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)? = nil,
@@ -59,6 +60,13 @@ final class SelectionSession {
         self.initialSelection = initialSelection
         self.pickScreen = pickScreen
         self.windowMode = startInWindowMode && purpose.allowsWindowMode && !pickScreen
+    }
+
+    /// Na abertura do app: liga o ScreenCaptureKit e monta a dica uma vez, para o primeiro seletor não partir a frio.
+    static func warmUp() {
+        guard CGPreflightScreenCaptureAccess() else { return } // sem permissão, nada de pedir agora
+        Task { _ = try? await ScreenCapture.content() }
+        _ = PassthroughHostingView(rootView: SelectionHint(text: SelectionPurpose.screenshot.hint)).fittingSize
     }
 
     var pickedSnapshot: ScreenSnapshot? {
@@ -114,6 +122,7 @@ final class SelectionSession {
 
             overlayWindows.append(window)
             views.append(view)
+            window.display() // o primeiro quadro já pronto: sem ele, o clique que chega cedo atravessa a janela
             window.orderFrontRegardless()
         }
         // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
@@ -121,18 +130,29 @@ final class SelectionSession {
                                                                 object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyCrosshair() }
         }
-        NSApp.activate(ignoringOtherApps: true)
-        let mouseScreen = NSScreen.withMouse()
-        if let index = snapshots.firstIndex(where: { $0.screen == mouseScreen }) {
-            overlayWindows[index].makeKeyAndOrderFront(nil)
-            overlayWindows[index].makeFirstResponder(views[index])
+        // Um clique que chega antes de o sistema registrar o seletor cai no app de baixo e o traz para a frente;
+        // o seletor cobre a tela, então volta a ficar com o mouse e o teclado.
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeFocus() }
         }
+        takeFocus()
         updateHover(globalCG: globalMouseCG())
         updateScreenHover()
         applyCrosshair()
         CATransaction.flush() // põe as janelas na tela agora, não no fim da volta do laço
         if let timing {
             CaptureLog.selectorReady(ms: CaptureLog.ms(since: timing.start), photos: timing.photosMs, screens: overlayWindows.count)
+        }
+    }
+
+    private func takeFocus() {
+        guard continuation != nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let mouseScreen = NSScreen.withMouse()
+        if let index = snapshots.firstIndex(where: { $0.screen == mouseScreen }) {
+            overlayWindows[index].makeKeyAndOrderFront(nil)
+            overlayWindows[index].makeFirstResponder(views[index])
         }
     }
 
@@ -155,8 +175,9 @@ final class SelectionSession {
     func finish(_ result: SelectionResult?) {
         guard let continuation else { return }
         self.continuation = nil
-        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+        for observer in [activeObserver, resignObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
         activeObserver = nil
+        resignObserver = nil
         for w in overlayWindows {
             w.orderOut(nil)
             // Com um diálogo modal aberto, a janela fechada ainda vive e recebe o movimento do mouse.

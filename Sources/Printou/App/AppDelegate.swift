@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusItem()
 
         registerHotkeys()
+        SelectionSession.warmUp()
         Settings.shared.$hotkeys.dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.registerHotkeys() }
