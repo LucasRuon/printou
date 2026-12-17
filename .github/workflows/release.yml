@@ -59,7 +59,17 @@ jobs:
       - name: Autoteste
         run: |
           swift build
-          .build/debug/Printou --selftest "$RUNNER_TEMP/printou-selftest"
+          log="$RUNNER_TEMP/selftest.log"
+          .build/debug/Printou --selftest "$RUNNER_TEMP/printou-selftest" 2>&1 | tee "$log" || true
+          # O OCR do Vision não roda na máquina virtual do runner (CRImageReaderError 9);
+          # só essa falha é tolerada. Qualquer outra, ou o autoteste sem resultado, reprova.
+          grep -q '^RESULTADO: ' "$log" || { echo "::error::O autoteste terminou sem RESULTADO."; exit 1; }
+          if grep '^FAIL ' "$log" | grep -v '^FAIL  OCR em português — .*CRImageReaderError error 9'; then
+            echo "::error::O autoteste falhou."; exit 1
+          fi
+          if grep -q '^FAIL ' "$log"; then
+            echo "::warning::OCR em português não roda na VM do runner; conferido só localmente."
+          fi
 
       - name: Gerar o DMG
         env:
