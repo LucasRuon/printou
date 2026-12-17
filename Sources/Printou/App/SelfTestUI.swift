@@ -41,7 +41,7 @@ enum SelfTestUI {
             exit(1)
         }
         configure()
-        SelectionSession.warmUp() // como o app faz ao abrir
+        let warming = SelectionSession.warmUp() // como o app faz ao abrir
 
         let doomed = work
         DispatchQueue.global().asyncAfter(deadline: .now() + timeLimit) {
@@ -58,6 +58,7 @@ enum SelfTestUI {
             MainActor.assumeIsolated { sheets += 1 }
         }
         Task {
+            await warming?.value // no app, o primeiro atalho vem bem depois da abertura
             if CommandLine.arguments.contains("--foto") { await photo() } else { await all() }
             cleanFiles()
             print(failures == 0 ? "RESULTADO: tudo passou (\(ran))" : "RESULTADO: \(failures) falha(s) em \(ran)")
@@ -694,7 +695,7 @@ enum SelfTestUI {
             // Diagnóstico: o que chegou a este processo, e se o Printou já estava ativo.
             var arrived: [String] = []
             let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { event in
-                arrived.append("\(event.type.rawValue)@\(event.window is OverlayWindow ? "seletor" : String(describing: event.window.map { type(of: $0) }))/ativo=\(NSApp.isActive)")
+                arrived.append("\(event.type.rawValue)@\(event.window is OverlayWindow ? "seletor" : String(describing: event.window.map { type(of: $0) }))/ativo=\(NSApp.isActive)/\(Int(event.locationInWindow.x)),\(Int(event.locationInWindow.y))")
                 return event
             }
             defer { if let monitor { NSEvent.removeMonitor(monitor) } }
@@ -708,6 +709,7 @@ enum SelfTestUI {
             do { try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty } } catch {
                 throw Problem("\(error) — eventos recebidos: \(arrived.isEmpty ? "nenhum" : arrived.joined(separator: ", "))")
             }
+            print("NOTA  primeiro arraste: \(arrived.joined(separator: " "))")
             try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
                                     "primeiro arraste")
         }
@@ -884,11 +886,17 @@ enum SelfTestUI {
     }
 
     /// Evento de mouse do sistema, num ponto global do Quartz (origem no topo esquerdo da tela principal).
+    /// O deslocamento vai explícito: sem ele o sistema aplica a aceleração do mouse e o ponto final passa do pedido.
     private static func postSystemMouse(_ type: CGEventType, _ p: CGPoint) {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
         event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        let from = type == .leftMouseDown ? p : lastSystemMouse
+        event?.setDoubleValueField(.mouseEventDeltaX, value: p.x - from.x)
+        event?.setDoubleValueField(.mouseEventDeltaY, value: p.y - from.y)
+        lastSystemMouse = p
         event?.post(tap: .cghidEventTap)
     }
+    private static var lastSystemMouse = CGPoint.zero
 
     // MARK: Foto do editor com tudo desfeito
 

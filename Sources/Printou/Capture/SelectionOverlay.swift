@@ -63,10 +63,16 @@ final class SelectionSession {
     }
 
     /// Na abertura do app: liga o ScreenCaptureKit e monta a dica uma vez, para o primeiro seletor não partir a frio.
-    static func warmUp() {
-        guard CGPreflightScreenCaptureAccess() else { return } // sem permissão, nada de pedir agora
-        Task { _ = try? await ScreenCapture.content() }
+    /// A primeira foto do processo custa ~100 ms a mais; uma de 1 ponto aqui tira esse custo do primeiro atalho.
+    @discardableResult
+    static func warmUp() -> Task<Void, Never>? {
+        guard CGPreflightScreenCaptureAccess() else { return nil } // sem permissão, nada de pedir agora
         _ = PassthroughHostingView(rootView: SelectionHint(text: SelectionPurpose.screenshot.hint)).fittingSize
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        return Task {
+            guard let screen, let content = try? await ScreenCapture.content() else { return }
+            _ = try? await ScreenCapture.snapshot(screen: screen, content: content, sourceRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
     }
 
     var pickedSnapshot: ScreenSnapshot? {
