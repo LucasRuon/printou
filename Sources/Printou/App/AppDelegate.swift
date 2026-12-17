@@ -208,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if a == .captureText { title = "Capturar texto (OCR)" }
         let item = ClosureMenuItem(title: title, symbol: symbol) {
             // Deixe o menu encerrar o rastreamento antes de fotografar a cena.
-            DispatchQueue.main.async { CaptureCoordinator.shared.perform(a) }
+            MainLoop.run { CaptureCoordinator.shared.perform(a) }
         }
         if let hk = Settings.shared.hotkeys[a], !hk.menuKeyEquivalent.isEmpty {
             item.keyEquivalent = hk.menuKeyEquivalent
@@ -253,7 +253,7 @@ final class ClosureMenuItem: NSMenuItem {
 
     @objc private func run() {
         // Deixa o menu fechar antes de congelar a tela.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.handler() }
+        MainLoop.run(after: 0.12) { self.handler() }
     }
 }
 

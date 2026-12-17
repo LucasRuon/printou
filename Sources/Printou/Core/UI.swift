@@ -25,6 +25,15 @@ extension Timer {
     }
 }
 
+/// Adia uma ação na thread principal sem ocupar a fila principal: se a ação abrir um diálogo modal,
+/// `DispatchQueue.main` e as Tasks continuam andando, e um novo print ainda responde.
+enum MainLoop {
+    static func run(after delay: TimeInterval = 0, _ action: @escaping @MainActor () -> Void) {
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { action() } }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+}
+
 /// Mensagens curtas e flutuantes ("Copiado", "Texto copiado"...).
 @MainActor
 enum HUD {
