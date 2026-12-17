@@ -21,7 +21,7 @@ enum SelfTestUI {
     private static let prefix = "PrintouTeste-\(UUID().uuidString.prefix(8))"
     private static let timeLimit = 240.0
 
-    static func run() -> Never {
+    static func run(_ app: NSApplication) -> Never {
         setvbuf(stdout, nil, _IOLBF, 0)
         // O app de verdade tem os ajustes e o histórico do usuário: nunca rodar com eles.
         guard Bundle.main.bundleIdentifier == nil, ProcessInfo.processInfo.processName == "PrintouTeste" else {
@@ -49,7 +49,6 @@ enum SelfTestUI {
             _exit(1)
         }
         previousApp = NSWorkspace.shared.frontmostApplication
-        let app = PrintouApplication.shared
         app.setActivationPolicy(.accessory)
         // Faz o SwiftUI montar a árvore de acessibilidade, usada para achar os botões na tela.
         app.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: true), with: "AXEnhancedUserInterface")
@@ -511,17 +510,39 @@ enum SelfTestUI {
                 CaptureCoordinator.shared.perform(.captureArea)
             }) else { throw Problem("⌃⌥⇧⌘F19 já está em uso") }
             defer { HotKeyCenter.shared.unregister(id: id) }
-            for down in [true, false] {
-                let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_F19), keyDown: down)
-                event?.flags = [.maskControl, .maskAlternate, .maskShift, .maskCommand, .maskSecondaryFn] // teclas F levam o fn
-                event?.post(tap: .cghidEventTap)
-            }
+            pressGlobal(kVK_F19)
             try await wait("o atalho abre o seletor") { overlays.count == NSScreen.screens.count }
             expect(fired == 1, "a ação dispara 1 vez: \(fired)")
             try await pause(150)
             try await key(kVK_Escape, "\u{1b}", on: OverlayWindow.self)
             try await wait("Esc fecha o seletor") { overlays.isEmpty }
             expect(NSApp.modalWindow === dialog && dialog.isVisible, "o diálogo continua aberto")
+        }
+
+        // O diálogo nasce de um atalho ou do menu do app, e não de um clique numa janela.
+        await test("ui: atalho global com diálogo aberto pelo app") {
+            let all = UInt32(controlKey | optionKey | shiftKey | cmdKey)
+            let shot: UInt32 = 9_998, opener: UInt32 = 9_999
+            defer { for id in [shot, opener] { HotKeyCenter.shared.unregister(id: id) } }
+            guard HotKeyCenter.shared.register(id: shot, hotkey: Hotkey(keyCode: UInt32(kVK_F19), modifiers: all), handler: {
+                CaptureCoordinator.shared.perform(.captureArea)
+            }), HotKeyCenter.shared.register(id: opener, hotkey: Hotkey(keyCode: UInt32(kVK_F18), modifiers: all), handler: {
+                CaptureCoordinator.shared.perform(.annotateOpenFile)
+            }) else { throw Problem("⌃⌥⇧⌘F18 ou F19 já está em uso") }
+            let menu = NSMenu()
+            menu.addItem(ClosureMenuItem(title: "Abrir…", symbol: nil) { CaptureCoordinator.shared.perform(.annotateOpenFile) })
+            for (name, open) in [("atalho", { pressGlobal(kVK_F18) }), ("menu", { menu.performActionForItem(at: 0) })] {
+                open()
+                try await wait("\(name): \"Abrir imagem\" aberto") { NSApp.modalWindow is NSOpenPanel }
+                try await pause(300)
+                pressGlobal(kVK_F19)
+                try await wait("\(name): o atalho abre o seletor") { overlays.count == NSScreen.screens.count }
+                try await pause(150)
+                try await key(kVK_Escape, "\u{1b}", on: OverlayWindow.self)
+                try await wait("\(name): Esc fecha o seletor") { overlays.isEmpty }
+                expect(NSApp.modalWindow is NSOpenPanel, "\(name): o diálogo continua aberto")
+                try await answer(.folder)
+            }
         }
     }
 
@@ -533,12 +554,20 @@ enum SelfTestUI {
             let editor = try await openEditor()
             editor.doc.tool = .arrow
             other.doc.tool = .spotlight
+            try await recoverFocus()
             try await expectLog("clique no editor ativo", [click(editor, "arrow", active: "sim")]) {
                 try await click(editor.window, at: editor.point(0, 0))
             }
             try await expectLog("clique no outro editor", [click(other, "spotlight", active: "nao")]) {
                 try await click(other.window, at: other.point(0, 0))
             }
+            try await startSelector(.captureArea)
+            try await expectLog("clique com o seletor aberto", [click(other, "spotlight", active: "nao", selector: "sim")]) {
+                try await click(other.window, at: other.point(0, 0))
+            }
+            overlays.first?.makeKey() // na tela, o seletor cobre o editor e não perde o teclado
+            try await key(kVK_Escape, "\u{1b}", on: OverlayWindow.self)
+            try await wait("Esc fecha o seletor") { overlays.isEmpty }
             try await draw(in: editor)
             let sheet = try await expectAsks(editor, .button, "pergunta")
             try await expectLog("clique na folha não é clique no editor", []) {
@@ -757,6 +786,15 @@ enum SelfTestUI {
         try await pause(20)
         post(.leftMouseUp, window, b)
         try await pause(60)
+    }
+
+    /// ⌃⌥⇧⌘ + tecla de função, pelo sistema, como um atalho global de verdade.
+    private static func pressGlobal(_ code: Int) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down)
+            event?.flags = [.maskControl, .maskAlternate, .maskShift, .maskCommand, .maskSecondaryFn] // teclas F levam o fn
+            event?.post(tap: .cghidEventTap)
+        }
     }
 
     private static func keyEvent(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags, _ type: NSEvent.EventType, _ window: NSWindow) -> NSEvent? {
@@ -1076,8 +1114,8 @@ enum SelfTestUI {
             .map { $0.level == .notice ? $0.composedMessage : "nível errado: \($0.composedMessage)" }
     }
 
-    private static func click(_ editor: Editor, _ tool: String, active: String, modal: String = "nenhum") -> String {
-        "clique janela=\(editor.window.windowNumber) ferramenta=\(tool) ativa=\(active) modal=\(modal) seletor=nao"
+    private static func click(_ editor: Editor, _ tool: String, active: String, modal: String = "nenhum", selector: String = "nao") -> String {
+        "clique janela=\(editor.window.windowNumber) ferramenta=\(tool) ativa=\(active) modal=\(modal) seletor=\(selector)"
     }
 
     /// As linhas novas são exatamente estas, nem mais nem menos. `only`: olha só as que começam assim.
