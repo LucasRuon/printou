@@ -100,6 +100,7 @@ enum SelfTestUI {
         await testQuestion()
         await testCapture()
         await testLog()
+        await testSelector()
         if ran == 0 { report("ui: nenhum teste com esse nome", ["--so não achou nada"]) }
     }
 
@@ -630,6 +631,217 @@ enum SelfTestUI {
         }
     }
 
+    // MARK: S5 - Seletor rápido e o primeiro clique
+
+    private static func testSelector() async {
+        await test("seletor: atalho abre em até 300 ms") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            try await goToOtherApp() // como no uso: o atalho vem de outro app
+            let before = try logLines("captura").count
+            let start = ProcessInfo.processInfo.systemUptime
+            pressGlobal(kVK_F19)
+            let ms = try await waitTimed("o atalho abre o seletor em todas as telas", since: start) { overlays.count == NSScreen.screens.count }
+            expect(ms <= 300, "seletor em todas as telas em \(ms) ms (limite 300)")
+            expect(shortcutPresses == 1, "a ação dispara 1 vez: \(shortcutPresses)")
+            try await expectOneReady("atalho", since: before)
+            try await closeSelector("atalho")
+        }
+
+        await test("seletor: menu abre em até 300 ms depois da espera") {
+            let menu = NSMenu()
+            menu.addItem(AppDelegate.action(.captureArea, symbol: "viewfinder")) // o item do menu de verdade
+            let before = try logLines("captura").count
+            let start = ProcessInfo.processInfo.systemUptime
+            menu.performActionForItem(at: 0)
+            let ms = try await waitTimed("o menu abre o seletor em todas as telas", since: start) { overlays.count == NSScreen.screens.count }
+            expect(ms <= 420, "seletor em todas as telas em \(ms) ms do clique no item (limite 120 + 300)")
+            expect(ms >= 120, "o item espera o menu sair (120 ms): \(ms) ms")
+            try await expectOneReady("menu", since: before)
+            try await closeSelector("menu")
+        }
+
+        await test("seletor: as outras ações abrem em até 300 ms") {
+            let actions: [HotkeyAction] = [.captureFullscreen, .captureWindow, .allInOne, .captureText, .scrollingCapture, .recordScreen]
+            for action in actions {
+                try await pause(300) // a captura anterior termina de sair
+                let before = try logLines("captura").count
+                CaptureCoordinator.shared.perform(action)
+                try await wait("\(action): seletor em todas as telas", 8) { overlays.count == NSScreen.screens.count }
+                try await expectOneReady("\(action)", since: before)
+                try await closeSelector("\(action)")
+                try await pause(400)
+                expect(captures.isEmpty, "\(action): Esc, zero capturas, vieram \(captures.count)")
+                expect(!RecordingController.shared.isRecording, "\(action): nada sendo gravado")
+                removeCaptures()
+            }
+        }
+
+        await test("seletor: primeiro arraste com outro app ativo") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            let screen = NSScreen.screens[0]
+            let area = CGRect(x: 100, y: 120, width: 213, height: 141) // pontos, topo esquerdo da tela
+            try await goToOtherApp()
+            pressGlobal(kVK_F19)
+            _ = try await waitTimed("o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
+            // Sem clique antes e sem esperar a ativação: o primeiro gesto do sistema já é o arraste.
+            let a = CGPoint(x: screen.cgFrame.minX + area.minX, y: screen.cgFrame.minY + area.minY)
+            let b = CGPoint(x: screen.cgFrame.minX + area.maxX, y: screen.cgFrame.minY + area.maxY)
+            postSystemMouse(.leftMouseDown, a)
+            for t in [0.25, 0.5, 0.75, 1.0] {
+                try await pause(16)
+                postSystemMouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+            }
+            try await pause(16)
+            postSystemMouse(.leftMouseUp, b)
+            try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty }
+            try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
+                                    "primeiro arraste")
+        }
+
+        await test("seletor: cursor em cruz desde o início") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            try await goToOtherApp()
+            NSCursor.arrow.set() // a cruz tem de vir do seletor, não de um teste anterior
+            let mouse = NSEvent.mouseLocation
+            pressGlobal(kVK_F19)
+            _ = try await waitTimed("o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
+            expect(NSCursor.current == NSCursor.crosshair, "cursor no primeiro quadro: \(NSCursor.current)")
+            try await pause(300) // a ativação chega sem movimento do mouse
+            expect(NSCursor.current == NSCursor.crosshair, "cursor depois da ativação: \(NSCursor.current)")
+            expect(NSEvent.mouseLocation == mouse, "o mouse não se moveu durante o teste")
+            try await closeSelector("cursor")
+        }
+
+        await test("seletor: foto antes do seletor") {
+            expect(Settings.shared.freezeScreen, "\"Congelar a tela\" ligado")
+            let target = try targetWindow(size: CGSize(width: 331, height: 247))
+            guard let screen = target.screen else { throw Problem("a janela de teste ficou fora da tela") }
+            try await pause(200) // a janela magenta já está na tela
+            var turnedGreen = false
+            // Fica verde na primeira volta do laço em que uma janela do seletor está visível.
+            let paint: @MainActor () -> Void = {
+                guard !turnedGreen, !overlays.isEmpty else { return }
+                target.backgroundColor = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+                turnedGreen = true
+            }
+            let watcher = Timer(timeInterval: 0.002, repeats: true) { _ in MainActor.assumeIsolated { paint() } }
+            RunLoop.main.add(watcher, forMode: .common)
+            defer { watcher.invalidate() }
+            let area = CGRect(x: target.frame.minX - screen.frame.minX + 40, y: screen.frame.maxY - target.frame.maxY + 40, width: 200, height: 150)
+            try await startSelector(.captureArea)
+            expect(turnedGreen, "a janela ficou verde com o seletor na tela")
+            try await selectArea(area, on: screen)
+            let image = try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
+                                                "área sobre a janela")
+            let (r, g, b) = pixel(image, image.width / 2, image.height / 2)
+            expect(r > 200 && g < 80 && b > 200, "a captura saiu magenta, de antes do seletor: \(r),\(g),\(b)")
+        }
+
+        await test("seletor: atalho repetido abre um só") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            let before = try logLines("captura").count
+            pressGlobal(kVK_F19)
+            try await pause(10)
+            pressGlobal(kVK_F19)
+            try await wait("o atalho abre o seletor") { overlays.count == NSScreen.screens.count }
+            try await pause(400) // tempo de sobra para um segundo seletor, se houvesse
+            expect(shortcutPresses == 2, "os 2 atalhos chegaram: \(shortcutPresses)")
+            expect(overlays.count == NSScreen.screens.count, "1 seletor por monitor: \(overlays.count) janelas para \(NSScreen.screens.count) telas")
+            pressGlobal(kVK_F19) // e com o seletor já aberto
+            try await pause(400)
+            expect(shortcutPresses == 3, "o 3º atalho chegou: \(shortcutPresses)")
+            expect(overlays.count == NSScreen.screens.count, "com o seletor aberto, continua 1 por monitor: \(overlays.count)")
+            let lines = try readyLines(since: before, "repetido")
+            expect(lines.count == 1, "1 linha \"seletor pronto\", vieram \(lines.count)")
+            try await closeSelector("repetido")
+            try await pause(400)
+            expect(overlays.isEmpty, "Esc fecha todos: \(overlays.count) janelas")
+            expect(captures.isEmpty, "Esc: zero capturas, vieram \(captures.count)")
+        }
+
+        await test("seletor: falha na preparação libera o próximo") {
+            try registerShortcut()
+            defer {
+                HotKeyCenter.shared.unregister(id: shortcutID)
+                ScreenCapture.failNextPreparation = false
+            }
+            let before = try logLines("captura").count
+            ScreenCapture.failNextPreparation = true
+            pressGlobal(kVK_F19)
+            let message = CaptureError.simulated.localizedDescription
+            try await wait("o HUD mostra o erro") { HUD.visibleText == message }
+            try await pause(300)
+            expect(overlays.isEmpty, "nenhum seletor com a falha: \(overlays.count) janelas")
+            let failed = try readyLines(since: before, "falha")
+            expect(failed.isEmpty, "sem \"seletor pronto\" na falha: \(failed.count)")
+            expect(!ScreenCapture.failNextPreparation, "a falha simulada vale para uma preparação só")
+            pressGlobal(kVK_F19)
+            try await wait("o atalho seguinte abre o seletor em todas as telas") { overlays.count == NSScreen.screens.count }
+            expect(shortcutPresses == 2, "os 2 atalhos chegaram: \(shortcutPresses)")
+            try await closeSelector("depois da falha")
+        }
+    }
+
+    private static let shortcutID: UInt32 = 9_997
+    private static var shortcutPresses = 0
+
+    /// ⌃⌥⇧⌘F19 → "Capturar área", pelo `HotKeyCenter`, como o atalho de verdade.
+    private static func registerShortcut() throws {
+        shortcutPresses = 0
+        let all = UInt32(controlKey | optionKey | shiftKey | cmdKey)
+        guard HotKeyCenter.shared.register(id: shortcutID, hotkey: Hotkey(keyCode: UInt32(kVK_F19), modifiers: all), handler: {
+            shortcutPresses += 1
+            CaptureCoordinator.shared.perform(.captureArea)
+        }) else { throw Problem("⌃⌥⇧⌘F19 já está em uso") }
+    }
+
+    /// Espera fina (3 ms), para medir tempo: devolve os ms desde `start` (`systemUptime`).
+    private static func waitTimed(_ what: String, since start: TimeInterval, _ ok: () -> Bool) async throws -> Int {
+        while !ok() {
+            guard ProcessInfo.processInfo.systemUptime - start < 4 else { throw Problem("não aconteceu: \(what)") }
+            try await pause(3)
+        }
+        return Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded())
+    }
+
+    private static func closeSelector(_ what: String) async throws {
+        try await key(kVK_Escape, "\u{1b}", on: OverlayWindow.self)
+        try await wait("\(what): Esc fecha o seletor") { overlays.isEmpty }
+    }
+
+    /// Linhas `seletor pronto` gravadas depois das `before` primeiras da categoria `captura`.
+    private static func readyLines(since before: Int, _ what: String) throws -> [(ms: Int, screens: Int)] {
+        let format = #/seletor pronto ms=(\d+) fotos=(\d+) telas=(\d+)/#
+        return try logLines("captura").dropFirst(before).compactMap { line in
+            guard let match = line.wholeMatch(of: format), let ms = Int(match.1), let screens = Int(match.3) else {
+                expect(false, "\(what): formato fixo: \(line)")
+                return nil
+            }
+            return (ms, screens)
+        }
+    }
+
+    /// Exatamente 1 linha `seletor pronto` nova, com `ms` ≤ 300 e `telas` igual ao número de monitores.
+    private static func expectOneReady(_ what: String, since before: Int) async throws {
+        try await pause(400) // o registro chega ao OSLogStore com atraso
+        let lines = try readyLines(since: before, what)
+        expect(lines.count == 1, "\(what): 1 linha \"seletor pronto\", vieram \(lines.count)")
+        guard let line = lines.first else { return }
+        expect(line.ms <= 300, "\(what): seletor pronto ms=\(line.ms) (limite 300)")
+        expect(line.screens == NSScreen.screens.count, "\(what): telas=\(line.screens), esperado \(NSScreen.screens.count)")
+    }
+
+    /// Evento de mouse do sistema, num ponto global do Quartz (origem no topo esquerdo da tela principal).
+    private static func postSystemMouse(_ type: CGEventType, _ p: CGPoint) {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        event?.post(tap: .cghidEventTap)
+    }
+
     // MARK: Foto do editor com tudo desfeito
 
     private static func photo() async {
@@ -1107,9 +1319,9 @@ enum SelfTestUI {
 
     // MARK: Log
 
-    private static func logLines() throws -> [String] {
+    private static func logLines(_ category: String = "editor") throws -> [String] {
         let store = try OSLogStore(scope: .currentProcessIdentifier)
-        return try store.getEntries(matching: NSPredicate(format: "subsystem == %@ AND category == %@", "app.printou.Printou", "editor"))
+        return try store.getEntries(matching: NSPredicate(format: "subsystem == %@ AND category == %@", "app.printou.Printou", category))
             .compactMap { $0 as? OSLogEntryLog }
             .map { $0.level == .notice ? $0.composedMessage : "nível errado: \($0.composedMessage)" }
     }
