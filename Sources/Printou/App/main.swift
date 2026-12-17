@@ -8,6 +8,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--selftest") {
     exit(code)
 }
 
+if CommandLine.arguments.contains("--selftest-ui") {
+    MainActor.assumeIsolated { SelfTestUI.run() }
+}
+
 MainActor.assumeIsolated {
     let app = PrintouApplication.shared
     let delegate = AppDelegate()

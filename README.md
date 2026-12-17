@@ -138,6 +138,13 @@ swift build
 .build/debug/Printou --selftest /tmp/printou-selftest
 ```
 
+O teste com interface abre janelas e captura a tela por cerca de 2 minutos: precisa de uma sessão gráfica e da permissão de Gravação de Tela no terminal. A cópia com outro nome separa os ajustes dele dos do app. `--so <trecho>` roda só os testes com esse nome:
+
+```bash
+cp -f .build/debug/Printou .build/debug/PrintouTeste
+.build/debug/PrintouTeste --selftest-ui /tmp/printou-selftest-ui
+```
+
 ## Limitações
 
 - Não notarizado (veja acima) e só para Apple Silicon.

@@ -24,7 +24,7 @@ final class CaptureItem: ObservableObject, Identifiable {
 }
 
 enum Output {
-    static let tempFolder: URL = {
+    static var tempFolder: URL = {
         let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Printou", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
