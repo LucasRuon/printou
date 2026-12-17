@@ -589,7 +589,7 @@ private struct ResizePopover: View {
                     let size = percent
                         ? CGSize(width: natural.width * width / 100, height: natural.height * height / 100)
                         : CGSize(width: width, height: height)
-                    doc.outputSize = size.width >= 1 && size.height >= 1 ? CGSize(width: size.width.rounded(), height: size.height.rounded()) : nil
+                    doc.resizeOutput(to: size)
                 }
                 .keyboardShortcut(.defaultAction)
             }

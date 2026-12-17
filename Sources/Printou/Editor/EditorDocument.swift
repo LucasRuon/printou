@@ -93,6 +93,12 @@ final class EditorDocument: ObservableObject {
         return CGSize(width: cropRect.width + 2 * p, height: cropRect.height + 2 * p)
     }
 
+    /// Redimensiona a saída; o próprio tamanho natural volta a ser "sem redimensionar".
+    func resizeOutput(to size: CGSize) {
+        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        outputSize = s.width >= 1 && s.height >= 1 && s != naturalSize ? s : nil
+    }
+
     /// Coloca uma imagem ao lado da atual (à direita) e aumenta a tela para caber.
     func insertImage(_ image: CGImage, scale: CGFloat) {
         let factor = pixelScale / max(1, scale) // ajusta para a mesma densidade

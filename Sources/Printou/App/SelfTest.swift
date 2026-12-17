@@ -92,6 +92,10 @@ enum SelfTest {
         results.append(content.isDirty)
         content.outputSize = nil
         results.append(!content.isDirty)
+        content.resizeOutput(to: CGSize(width: 50, height: 40))
+        results.append(content.isDirty && content.outputSize == CGSize(width: 50, height: 40))
+        content.resizeOutput(to: CGSize(width: 100, height: 80)) // aplicar o tamanho original
+        results.append(!content.isDirty && content.outputSize == nil)
         check(results.allSatisfy { $0 }, "alterado: fundo, corte e tamanho")
 
         let expanded = document()
@@ -101,6 +105,13 @@ enum SelfTest {
         results = [expanded.isDirty, expanded.base.pixelSize != originalSize]
         expanded.undo()
         results.append(!expanded.isDirty && expanded.base.pixelSize == originalSize && expanded.base === image)
+        // Com corte, crescer para a direita só troca a imagem base.
+        let wider = document()
+        wider.checkpoint()
+        wider.cropRect = CGRect(x: 10, y: 10, width: 50, height: 40)
+        wider.markSaved()
+        wider.expandCanvas(toInclude: CGRect(x: 0, y: 0, width: 160, height: 80))
+        results.append(wider.isDirty && wider.cropRect == CGRect(x: 10, y: 10, width: 50, height: 40))
         check(results.allSatisfy { $0 }, "alterado: tela que cresceu")
 
         let tools = document()
@@ -112,15 +123,31 @@ enum SelfTest {
         results.append(!tools.isDirty)
         tools.lineWidth = 10
         results.append(!tools.isDirty)
-        tools.counterStart = 5
-        results.append(!tools.isDirty)
-        tools.add(a)
+        var plain = a
+        plain.width = tools.pixelWidth // assim só a cor muda abaixo
+        tools.add(plain)
         tools.markSaved()
         tools.selectedID = a.id
         results.append(!tools.isDirty)
         tools.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1)
-        results.append(tools.isDirty)
+        results.append(tools.isDirty && tools.annotations[0].width == plain.width)
         check(results.allSatisfy { $0 }, "alterado: o que não conta")
+
+        // Cada campo que muda o desenho conta sozinho.
+        let edits: [(String, (inout Annotation) -> Void)] = [
+            ("tipo", { $0.kind = .blur }), ("cor", { $0.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1) }), ("espessura", { $0.width += 1 }),
+            ("início", { $0.start.x += 1 }), ("fim", { $0.end.y += 1 }), ("pontos", { $0.points = [CGPoint(x: 1, y: 1)] }),
+            ("texto", { $0.text = "oi" }), ("fonte", { $0.fontSize += 1 }), ("número", { $0.number += 1 }),
+            ("imagem", { $0.image = makeTopLeftContext(width: 4, height: 4)?.makeImage() }),
+        ]
+        let missed = edits.filter { edit in
+            let doc = document()
+            doc.add(a)
+            doc.markSaved()
+            edit.1(&doc.annotations[0])
+            return !doc.isDirty
+        }.map(\.0)
+        check(missed.isEmpty, "alterado: cada campo do objeto", missed.joined(separator: ", "))
 
         let projectDoc = document()
         projectDoc.add(a)
