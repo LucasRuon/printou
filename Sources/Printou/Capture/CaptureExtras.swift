@@ -223,6 +223,7 @@ enum AllInOneBar {
         }
 
         override var canBecomeKey: Bool { true }
+        override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
         override func cancelOperation(_ sender: Any?) { onCancel() }
         override func keyDown(with event: NSEvent) {
             if event.keyCode == 53 { onCancel() } else { super.keyDown(with: event) }

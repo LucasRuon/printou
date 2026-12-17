@@ -83,7 +83,7 @@ final class StudioEventRecorder {
 
     func start() {
         videoTimeBase = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+        timer = Timer.repeating(every: 1.0 / 60) { [weak self] _ in
             Task { @MainActor in self?.sample() }
         }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in

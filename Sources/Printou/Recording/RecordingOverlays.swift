@@ -248,6 +248,7 @@ final class CameraWindow: NSPanel {
         isMovableByWindowBackground = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
+        worksWhenModal = true // dá para mover a câmera mesmo com um diálogo aberto
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let view = CameraView(frame: CGRect(origin: .zero, size: frame.size), window: self)

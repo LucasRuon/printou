@@ -162,6 +162,7 @@ final class SelectionSession {
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
 }
 
 final class SelectionView: NSView {

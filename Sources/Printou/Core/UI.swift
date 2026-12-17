@@ -16,6 +16,15 @@ class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+extension Timer {
+    /// Repete também com um diálogo modal ou um menu aberto (`scheduledTimer` só roda no modo padrão).
+    static func repeating(every interval: TimeInterval, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: true, block: block)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+}
+
 /// Mensagens curtas e flutuantes ("Copiado", "Texto copiado"...).
 @MainActor
 enum HUD {
