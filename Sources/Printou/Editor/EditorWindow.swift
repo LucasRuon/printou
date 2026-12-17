@@ -283,21 +283,31 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Janela
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.makeFirstResponder(canvas) // confirma o texto em edição antes de decidir
         guard doc.isDirty else { return true }
+        askToSave(on: sender)
+        return false
+    }
+
+    /// A pergunta fica presa a esta janela: não some atrás de outras nem bloqueia o resto do app.
+    private func askToSave(on window: NSWindow) {
         let alert = NSAlert()
         alert.messageText = "Salvar as alterações?"
         alert.informativeText = "Se você fechar sem salvar, as anotações serão perdidas."
         alert.addButton(withTitle: "Salvar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}" // o AppKit só liga o Esc a "Cancel"
         alert.addButton(withTitle: "Descartar")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            guard let image = rendered() else { return false }
-            return save(image: image)
-        case .alertThirdButtonReturn:
-            return true
-        default:
-            return false
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn:
+                guard let image = self.rendered(), self.save(image: image) else { return }
+                window.close()
+            case .alertThirdButtonReturn:
+                window.close()
+            default:
+                break
+            }
         }
     }
 
