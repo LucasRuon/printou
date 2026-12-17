@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Mesmo Xcode do Mac do Lucas: a imagem macos-26 (Swift 6.3) derruba o compilador no Prancheta.
+    runs-on: xcode-27
     timeout-minutes: 30
     outputs:
       version: ${{ steps.plan.outputs.version }}
