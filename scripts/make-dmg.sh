@@ -2,6 +2,7 @@
 # Gera o instalador .dmg do Printou (assinatura ad-hoc, sem notarização), com a janela de instalação
 # (fundo, seta, Printou.app e atalho para Aplicativos) e o ícone do app no disco.
 #   ./scripts/make-dmg.sh   → build/Printou-<versão>.dmg e build/Printou-<versão>.dmg.sha256
+#   PRINTOU_EXIGIR_DMG_ESTILIZADO=1 falha em vez de entregar o DMG sem fundo (usado na release).
 #
 # A janela é estilizada pelo Finder (AppleScript), então precisa de uma sessão gráfica aberta e abre
 # uma janela por alguns segundos. Se isso falhar, o script avisa e entrega o DMG simples.
@@ -66,6 +67,10 @@ tell application "Finder"
 end tell
 APPLESCRIPT
 then
+  if [ "${PRINTOU_EXIGIR_DMG_ESTILIZADO:-}" = 1 ]; then
+    echo "ERRO: não consegui estilizar a janela do instalador; uma release não sai com o DMG sem fundo." >&2
+    exit 1
+  fi
   echo "AVISO: não consegui estilizar a janela do instalador (o Finder recusou o AppleScript). O DMG sai sem fundo." >&2
 fi
 
