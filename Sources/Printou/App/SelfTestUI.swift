@@ -685,13 +685,14 @@ enum SelfTestUI {
             let screen = NSScreen.screens[0]
             let area = CGRect(x: 100, y: 120, width: 213, height: 141) // pontos, topo esquerdo da tela
             try await goToOtherApp()
+            let a = CGPoint(x: screen.cgFrame.minX + area.minX, y: screen.cgFrame.minY + area.minY)
+            let b = CGPoint(x: screen.cgFrame.minX + area.maxX, y: screen.cgFrame.minY + area.maxY)
+            try await parkSystemMouse(at: a) // o clique sai de onde o cursor já está, como o de uma pessoa
             pressGlobal(kVK_F19)
             _ = try await waitTimed("o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
             // Sem clique antes e sem esperar a ativação: o primeiro gesto do sistema já é o arraste,
             // 100 ms depois de o seletor aparecer (ninguém reage antes disso; o clique mais cedo é o teste seguinte).
             try await pause(100)
-            let a = CGPoint(x: screen.cgFrame.minX + area.minX, y: screen.cgFrame.minY + area.minY)
-            let b = CGPoint(x: screen.cgFrame.minX + area.maxX, y: screen.cgFrame.minY + area.maxY)
             // Diagnóstico: o que chegou a este processo, e se o Printou já estava ativo.
             var arrived: [String] = []
             let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { event in
@@ -733,6 +734,7 @@ enum SelfTestUI {
             for otherApp in [true, false] {
                 let name = otherApp ? "com outro app ativo" : "com o Printou ativo"
                 if otherApp { try await goToOtherApp() } else { try await activate() }
+                try await parkSystemMouse(at: a)
                 pressGlobal(kVK_F19)
                 _ = try await waitTimed("\(name): o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
                 try await systemDrag() // no mesmo instante em que o seletor aparece
@@ -742,6 +744,7 @@ enum SelfTestUI {
                     expect(overlays.count == NSScreen.screens.count, "\(name): o seletor continua em todas as telas")
                     expect(NSApp.isActive, "\(name): o Printou volta a ficar ativo")
                     expect(NSApp.keyWindow is OverlayWindow, "\(name): o seletor fica com o teclado")
+                    try await parkSystemMouse(at: a)
                     try await systemDrag()
                 }
                 try await wait("\(name): soltar o mouse fecha o seletor") { overlays.isEmpty }
@@ -897,6 +900,14 @@ enum SelfTestUI {
         event?.post(tap: .cghidEventTap)
     }
     private static var lastSystemMouse = CGPoint.zero
+
+    /// Leva o cursor ao ponto e espera o sistema assentá-lo, antes do pressionar.
+    private static func parkSystemMouse(at p: CGPoint) async throws {
+        let m = NSEvent.mouseLocation
+        lastSystemMouse = CGPoint(x: m.x, y: NSScreen.primaryHeight - m.y)
+        postSystemMouse(.mouseMoved, p)
+        try await pause(80)
+    }
 
     // MARK: Foto do editor com tudo desfeito
 
