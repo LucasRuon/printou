@@ -46,6 +46,38 @@
 			</array>
 		</dict>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.printou.project</string>
+			<key>UTTypeDescription</key>
+			<string>Projeto do Printou</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>printou</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.printou.Printou</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>printou</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>Printou</string>
 	<key>CFBundleIconFile</key>
@@ -60,17 +92,6 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.2.2</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>app.printou.Printou</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>printou</string>
-			</array>
-		</dict>
-	</array>
 	<key>CFBundleVersion</key>
 	<string>5</string>
 	<key>LSApplicationCategoryType</key>
@@ -79,34 +100,13 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>O Printou mostra sua câmera nas gravações de tela em que você ativar a câmera.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Printou — app pessoal de captura de tela.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Printou mostra sua câmera nas gravações de tela em que você ativar a câmera.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O Printou usa o microfone só durante as gravações de tela em que você ativar o microfone.</string>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-				<string>public.content</string>
-			</array>
-			<key>UTTypeDescription</key>
-			<string>Projeto do Printou</string>
-			<key>UTTypeIdentifier</key>
-			<string>app.printou.project</string>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array>
-					<string>printou</string>
-				</array>
-			</dict>
-		</dict>
-	</array>
 </dict>
 </plist>
