@@ -9,7 +9,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--selftest") {
 }
 
 MainActor.assumeIsolated {
-    let app = NSApplication.shared
+    let app = PrintouApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

@@ -284,7 +284,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.makeFirstResponder(canvas) // confirma o texto em edição antes de decidir
-        guard doc.isDirty else { return true }
+        let dirty = doc.isDirty
+        EditorLog.close(window: sender, asked: dirty)
+        guard dirty else { return true }
         askToSave(on: sender)
         return false
     }
