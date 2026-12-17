@@ -28,6 +28,7 @@ enum SelfTest {
         testBrandMark(outputDir)
         testVideo(outputDir)
         testSelectionDrawing()
+        testParallelPhotos()
         testSettings()
         print(failures == 0 ? "RESULTADO: tudo passou" : "RESULTADO: \(failures) falha(s)")
         return failures == 0 ? 0 : 1
@@ -36,6 +37,29 @@ enum SelfTest {
     private static func check(_ ok: Bool, _ name: String, _ detail: String = "") {
         print("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
         if !ok { failures += 1 }
+    }
+
+    /// C14: a etapa de fotos do seletor, com monitores simulados no lugar do ScreenCaptureKit.
+    private static func testParallelPhotos() {
+        let monitors = ["monitor 1", "monitor 2"]
+        let sema = DispatchSemaphore(value: 0)
+        var outcome: (photos: [String], ms: Double)?
+        var failure = ""
+        Task.detached {
+            defer { sema.signal() }
+            let start = ProcessInfo.processInfo.systemUptime
+            do {
+                let photos = try await ScreenCapture.concurrently(monitors) { monitor in
+                    try await Task.sleep(for: .milliseconds(150))
+                    return "foto do \(monitor)"
+                }
+                outcome = (photos, (ProcessInfo.processInfo.systemUptime - start) * 1000)
+            } catch { failure = error.localizedDescription }
+        }
+        sema.wait()
+        let expected = monitors.map { "foto do \($0)" }
+        check(outcome.map { $0.ms < 250 && $0.photos == expected } ?? false, "seletor: fotos dos monitores em paralelo",
+              outcome.map { String(format: "%.0f ms, %@", $0.ms, $0.photos.joined(separator: ", ")) } ?? failure)
     }
 
     /// C9–C11: imagens sintéticas, sem janela, captura de tela ou eventos globais.

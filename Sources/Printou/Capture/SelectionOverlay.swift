@@ -44,10 +44,14 @@ final class SelectionSession {
     private var overlayWindows: [NSWindow] = []
     private var views: [SelectionView] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
+    /// Grava `seletor pronto` quando o seletor está em todos os monitores.
+    private let timing: SelectorTiming?
+    private var activeObserver: NSObjectProtocol?
 
     init(snapshots: [ScreenSnapshot], windows: [WindowInfo], purpose: SelectionPurpose, startInWindowMode: Bool,
          freeze: Bool = true, initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)? = nil,
-         pickScreen: Bool = false) {
+         pickScreen: Bool = false, timing: SelectorTiming? = nil) {
+        self.timing = timing
         self.snapshots = snapshots
         self.windows = windows
         self.purpose = purpose
@@ -73,6 +77,7 @@ final class SelectionSession {
     }
 
     private func present() {
+        NSCursor.crosshair.set() // antes do primeiro quadro, mesmo com outro app na frente
         for snap in snapshots {
             let window = OverlayWindow(contentRect: snap.screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.setFrame(snap.screen.frame, display: false)
@@ -111,6 +116,11 @@ final class SelectionSession {
             views.append(view)
             window.orderFrontRegardless()
         }
+        // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyCrosshair() }
+        }
         NSApp.activate(ignoringOtherApps: true)
         let mouseScreen = NSScreen.withMouse()
         if let index = snapshots.firstIndex(where: { $0.screen == mouseScreen }) {
@@ -119,6 +129,16 @@ final class SelectionSession {
         }
         updateHover(globalCG: globalMouseCG())
         updateScreenHover()
+        applyCrosshair()
+        CATransaction.flush() // põe as janelas na tela agora, não no fim da volta do laço
+        if let timing {
+            CaptureLog.selectorReady(ms: CaptureLog.ms(since: timing.start), photos: timing.photosMs, screens: overlayWindows.count)
+        }
+    }
+
+    private func applyCrosshair() {
+        guard continuation != nil else { return }
+        for (window, view) in zip(overlayWindows, views) { window.invalidateCursorRects(for: view) }
         NSCursor.crosshair.set()
     }
 
@@ -135,6 +155,8 @@ final class SelectionSession {
     func finish(_ result: SelectionResult?) {
         guard let continuation else { return }
         self.continuation = nil
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+        activeObserver = nil
         for w in overlayWindows {
             w.orderOut(nil)
             // Com um diálogo modal aberto, a janela fechada ainda vive e recebe o movimento do mouse.
@@ -209,6 +231,8 @@ final class SelectionView: NSView {
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
 
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
     private func toGlobalCG(_ p: CGPoint) -> CGPoint {
         CGPoint(x: p.x + snap.screen.cgFrame.minX, y: p.y + snap.screen.cgFrame.minY)
     }
@@ -236,6 +260,7 @@ final class SelectionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        NSCursor.crosshair.set()
         window?.makeKey()
         window?.makeFirstResponder(self)
         let p = point(event)

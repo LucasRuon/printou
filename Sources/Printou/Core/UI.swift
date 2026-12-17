@@ -39,11 +39,15 @@ enum MainLoop {
 enum HUD {
     private static var panel: NSPanel?
     private static var hideWork: DispatchWorkItem?
+    private static var text: String?
+    /// O texto do HUD na tela agora, se houver (usado pelo `--selftest-ui`).
+    static var visibleText: String? { panel?.isVisible == true ? text : nil }
 
     static func show(_ text: String, symbol: String = "checkmark.circle.fill", duration: TimeInterval = 1.8,
                      action: (title: String, run: () -> Void)? = nil) {
         hideWork?.cancel()
         panel?.orderOut(nil)
+        self.text = text
 
         let view = HStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 18, weight: .semibold))

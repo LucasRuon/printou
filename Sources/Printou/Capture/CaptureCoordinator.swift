@@ -24,6 +24,8 @@ final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
 
     private var busy = false
+    /// Início da medição do seletor: o atalho, o fim da espera do menu ou a chamada de `perform`.
+    private var actionStart: TimeInterval?
     private var pendingImageHandler: ((CGImage?, CGFloat) -> Void)?
     /// Última captura (para "reabrir", "fixar" e "anotar" a última).
     private(set) var lastItem: CaptureItem?
@@ -42,6 +44,8 @@ final class CaptureCoordinator {
     }
 
     func perform(_ action: HotkeyAction) {
+        actionStart = HotKeyCenter.shared.pressTime ?? ProcessInfo.processInfo.systemUptime
+        defer { actionStart = nil }
         let s = Settings.shared
         switch action {
         case .allInOne: captureArea(purpose: .allInOne)
@@ -97,6 +101,7 @@ final class CaptureCoordinator {
                      after: AfterCapture? = nil,
                      imageHandler: ((CGImage?, CGFloat) -> Void)? = nil) {
         guard !busy, Permissions.ensureScreenCapture() else { imageHandler?(nil, 1); return }
+        let start = actionStart ?? ProcessInfo.processInfo.systemUptime
         pendingImageHandler = imageHandler
         busy = true
         Task {
@@ -112,13 +117,18 @@ final class CaptureCoordinator {
             defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
             do {
                 let content = try await ScreenCapture.content()
-                let windows = purpose.allowsWindowMode && !pickScreen ? ScreenCapture.onScreenWindows(in: content) : []
                 let cursor = freeze && showCursor ? CaptureCursor.current() : nil
-                let snapshots = try await ScreenCapture.snapshotAll(content: content)
+                // As fotos correm fora da janela principal; enquanto isso, a lista de janelas.
+                let screens = NSScreen.screens, photosStart = ProcessInfo.processInfo.systemUptime
+                async let photos = ScreenCapture.snapshotAll(screens: screens, content: content)
+                let windows = purpose.allowsWindowMode && !pickScreen ? ScreenCapture.onScreenWindows(in: content) : []
+                let snapshots = try await photos
+                let timing = SelectorTiming(start: start, photosMs: CaptureLog.ms(since: photosStart))
                 let remember = (purpose == .allInOne && s.allInOneRemember) || (purpose == .record && s.recRememberSelection)
                 let session = SelectionSession(snapshots: snapshots, windows: windows, purpose: purpose,
                                                startInWindowMode: startInWindowMode, freeze: freeze,
-                                               initialSelection: remember ? lastArea : nil, pickScreen: pickScreen)
+                                               initialSelection: remember ? lastArea : nil, pickScreen: pickScreen,
+                                               timing: timing)
                 guard let result = await session.run() else { return }
                 try await handle(result, purpose: purpose, content: content, after: after,
                                  freeze: freeze, cursor: cursor, showCursor: showCursor)
