@@ -326,12 +326,7 @@ enum SelfTestUI {
             let editor = try await openEditor()
             try await draw(in: editor)
             let sheet = try await expectAsks(editor, .button, "antes de trocar")
-            guard let other = previousApp ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
-                  other != .current else { throw Problem("nenhum outro app aberto") }
-            NSApp.yieldActivation(to: other)
-            other.activate()
-            try await wait("ir para o outro app") { !NSApp.isActive }
-            try await pause(500)
+            try await goToOtherApp()
             editor.window.makeKeyAndOrderFront(nil)
             try await activate()
             try await pause(300)
@@ -361,6 +356,7 @@ enum SelfTestUI {
         await test("ui: Esc com diálogo aberto") {
             for dialog in Dialog.allCases {
                 let window = try await open(dialog)
+                try await goToOtherApp() // o atalho costuma vir de outro app, com o diálogo esquecido atrás
                 try await startSelector(.captureArea)
                 try await key(kVK_Escape, "\u{1b}", on: OverlayWindow.self)
                 try await wait("\(dialog): Esc fecha o seletor") { overlays.isEmpty }
@@ -713,6 +709,15 @@ enum SelfTestUI {
         try await wait("o Printou fica ativo") { NSApp.isActive }
     }
 
+    private static func goToOtherApp() async throws {
+        guard let other = previousApp ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
+              other != .current else { throw Problem("nenhum outro app aberto") }
+        NSApp.yieldActivation(to: other)
+        other.activate()
+        try await wait("ir para o outro app") { !NSApp.isActive }
+        try await pause(500)
+    }
+
     // MARK: Eventos, só para as janelas deste processo
 
     private static func post(_ type: NSEvent.EventType, _ window: NSWindow, _ p: CGPoint) {
@@ -983,6 +988,9 @@ enum SelfTestUI {
         let h = overlay.frame.height
         try await drag(overlay, from: CGPoint(x: rect.minX, y: h - rect.minY), to: CGPoint(x: rect.maxX, y: h - rect.maxY))
         try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty }
+        // O mouse continua andando: com um diálogo aberto, o AppKit ainda entrega o movimento à janela já fechada.
+        for x in [10.0, 20, 30] { post(.mouseMoved, overlay, CGPoint(x: x, y: 40)) }
+        try await pause(60)
     }
 
     private static func clickOverlay(at global: CGPoint) async throws {
