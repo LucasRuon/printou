@@ -26,7 +26,7 @@ Fica na barra de menus, sem dependências externas.
 ## Recursos
 
 **Captura**
-- Área (com tela congelada, mira, lupa e coordenadas), tela inteira, janela (com fundo, margem e sombra), área anterior, captura com timer
+- Área (com tela congelada), tela inteira, janela (com fundo, margem e sombra), área anterior, captura com timer
 - **Captura com rolagem** vertical e horizontal, com prévia ao vivo da imagem montada
 - **OCR** (texto e QR code) em vários idiomas, com detecção de links
 - Ocultar os ícones da mesa, papel de parede personalizado

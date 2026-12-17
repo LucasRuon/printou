@@ -334,9 +334,6 @@ final class Settings: ObservableObject {
     @Published var freezeScreen: Bool { didSet { d.set(freezeScreen, forKey: "freezeScreen") } }
     @Published var selfTimerSeconds: Int { didSet { d.set(selfTimerSeconds, forKey: "selfTimerSeconds") } }
     @Published var showCursorOnScreenshots: Bool { didSet { d.set(showCursorOnScreenshots, forKey: "showCursorOnScreenshots") } }
-    @Published var showCoordinates: Bool { didSet { d.set(showCoordinates, forKey: "showCoordinates") } }
-    @Published var crosshair: Bool { didSet { d.set(crosshair, forKey: "crosshair") } }
-    @Published var magnifier: Bool { didSet { d.set(magnifier, forKey: "magnifier") } }
 
     // Gravação
     @Published var recShowControls: Bool { didSet { d.set(recShowControls, forKey: "recShowControls") } }
@@ -449,9 +446,6 @@ final class Settings: ObservableObject {
         freezeScreen = d.object(forKey: "freezeScreen") as? Bool ?? true
         selfTimerSeconds = d.object(forKey: "selfTimerSeconds") as? Int ?? 5
         showCursorOnScreenshots = d.object(forKey: "showCursorOnScreenshots") as? Bool ?? false
-        showCoordinates = d.object(forKey: "showCoordinates") as? Bool ?? true
-        crosshair = d.object(forKey: "crosshair") as? Bool ?? true
-        magnifier = d.object(forKey: "magnifier") as? Bool ?? true
         recShowControls = d.object(forKey: "recShowControls") as? Bool ?? true
         recRememberSelection = d.object(forKey: "recRememberSelection") as? Bool ?? false
         recTimeInMenuBar = d.object(forKey: "recTimeInMenuBar") as? Bool ?? true

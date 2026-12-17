@@ -177,7 +177,6 @@ final class SelectionView: NSView {
     private var spaceHeld = false
     private var lastDrag: CGPoint = .zero
     private var mouse: CGPoint = .zero
-    private var mouseInside = false
 
     init(snapshot: ScreenSnapshot, session: SelectionSession) {
         self.snap = snapshot
@@ -188,7 +187,6 @@ final class SelectionView: NSView {
         let p = NSEvent.mouseLocation
         if snapshot.screen.frame.contains(p) {
             mouse = CGPoint(x: p.x - snapshot.screen.frame.minX, y: snapshot.screen.frame.maxY - p.y)
-            mouseInside = true
         }
     }
 
@@ -227,19 +225,14 @@ final class SelectionView: NSView {
     // MARK: Eventos
 
     override func mouseEntered(with event: NSEvent) {
-        mouseInside = true
         session.updateScreenHover()
-        needsDisplay = true
     }
-    override func mouseExited(with event: NSEvent) { mouseInside = false; needsDisplay = true }
 
     override func mouseMoved(with event: NSEvent) {
         mouse = point(event)
-        mouseInside = true
         NSCursor.crosshair.set()
         session.updateHover(globalCG: toGlobalCG(mouse))
         session.updateScreenHover()
-        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -399,73 +392,13 @@ final class SelectionView: NSView {
             if origin.y + 26 > bounds.maxY { origin.y = sel.maxY - 30 }
             if origin.x + 110 > bounds.maxX { origin.x = sel.maxX - 118 }
             drawLabel(label, at: origin, centered: false)
-            if dragStart != nil, Settings.shared.magnifier { drawLoupe(ctx) }
         } else {
             ctx.setFillColor(NSColor.black.withAlphaComponent(session.freeze ? 0.08 : 0.2).cgColor)
             ctx.fill(bounds)
-            if mouseInside {
-                if Settings.shared.crosshair { drawCrosshair(ctx) }
-                if Settings.shared.magnifier { drawLoupe(ctx) }
-            }
         }
     }
 
-    private func drawCrosshair(_ ctx: CGContext) {
-        ctx.saveGState()
-        ctx.setLineWidth(1)
-        ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.withAlphaComponent(0.6).cgColor)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.75).cgColor)
-        let x = mouse.x.rounded() + 0.5, y = mouse.y.rounded() + 0.5
-        ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: bounds.height))
-        ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: bounds.width, y: y))
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-
-    /// Lupa com os pixels ampliados em volta do cursor.
-    private func drawLoupe(_ ctx: CGContext) {
-        let pixels: CGFloat = 15
-        let size: CGFloat = 120
-        let s = snap.scale
-        let px = CGRect(x: (mouse.x * s).rounded() - pixels / 2, y: (mouse.y * s).rounded() - pixels / 2, width: pixels, height: pixels)
-        guard let crop = snap.image.cropping(to: px.integral) else { return }
-
-        var origin = CGPoint(x: mouse.x + 24, y: mouse.y + 24)
-        if origin.x + size > bounds.maxX { origin.x = mouse.x - 24 - size }
-        if origin.y + size + 28 > bounds.maxY { origin.y = mouse.y - 24 - size - 28 }
-        let rect = CGRect(origin: origin, size: CGSize(width: size, height: size))
-
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: NSColor.black.withAlphaComponent(0.5).cgColor)
-        let clip = CGPath(roundedRect: rect, cornerWidth: 10, cornerHeight: 10, transform: nil)
-        ctx.addPath(clip)
-        ctx.setFillColor(NSColor.black.cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.saveGState()
-        ctx.addPath(clip)
-        ctx.clip()
-        ctx.interpolationQuality = .none
-        drawImageTopLeft(crop, in: rect, ctx: ctx)
-        let cell = size / pixels
-        let center = CGRect(x: rect.minX + cell * floor(pixels / 2), y: rect.minY + cell * floor(pixels / 2), width: cell, height: cell)
-        ctx.setStrokeColor(NSColor.white.cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.stroke(center)
-        ctx.restoreGState()
-
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.8).cgColor)
-        ctx.setLineWidth(2)
-        ctx.addPath(clip)
-        ctx.strokePath()
-
-        if Settings.shared.showCoordinates {
-            drawLabel("\(Int(mouse.x)), \(Int(mouse.y))", at: CGPoint(x: rect.midX, y: rect.maxY + 6), centered: true, top: true)
-        }
-    }
-
-    private func drawLabel(_ text: String, at point: CGPoint, centered: Bool, top: Bool = false) {
+    private func drawLabel(_ text: String, at point: CGPoint, centered: Bool) {
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -473,7 +406,7 @@ final class SelectionView: NSView {
         let str = NSAttributedString(string: text, attributes: attrs)
         let size = str.size()
         var r = CGRect(x: point.x, y: point.y, width: size.width + 14, height: size.height + 8)
-        if centered { r.origin.x -= r.width / 2; if !top { r.origin.y -= r.height / 2 } }
+        if centered { r.origin.x -= r.width / 2; r.origin.y -= r.height / 2 }
         let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
         NSColor.black.withAlphaComponent(0.72).setFill()
         path.fill()

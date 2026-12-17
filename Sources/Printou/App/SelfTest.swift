@@ -27,6 +27,7 @@ enum SelfTest {
         testWelcome()
         testBrandMark(outputDir)
         testVideo(outputDir)
+        testSelectionDrawing()
         testSettings()
         print(failures == 0 ? "RESULTADO: tudo passou" : "RESULTADO: \(failures) falha(s)")
         return failures == 0 ? 0 : 1
@@ -35,6 +36,117 @@ enum SelfTest {
     private static func check(_ ok: Bool, _ name: String, _ detail: String = "") {
         print("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : " — \(detail)")")
         if !ok { failures += 1 }
+    }
+
+    /// C9–C11: imagens sintéticas, sem janela, captura de tela ou eventos globais.
+    private static func testSelectionDrawing() {
+        let names = ["seletor: sem linhas, lupa e coordenadas",
+                     "seletor: mover o mouse não muda a tela",
+                     "seletor: ajustes antigos ligados não desenham nada"]
+        guard let screen = NSScreen.screens.first,
+              let background = makeTopLeftContext(width: Int(screen.frame.width * screen.backingScaleFactor),
+                                                  height: Int(screen.frame.height * screen.backingScaleFactor)) else {
+            names.forEach { check(false, $0, "tela ou bitmap indisponível") }
+            return
+        }
+        background.setFillColor(CGColor(gray: 0.5, alpha: 1))
+        background.fill(CGRect(x: 0, y: 0, width: background.width, height: background.height))
+        guard let image = background.makeImage() else {
+            names.forEach { check(false, $0, "imagem indisponível") }
+            return
+        }
+        let snap = ScreenSnapshot(screen: screen, image: image)
+        let bounds = CGRect(origin: .zero, size: screen.frame.size)
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        func view(_ purpose: SelectionPurpose) -> SelectionView {
+            let session = SelectionSession(snapshots: [snap], windows: [], purpose: purpose,
+                                           startInWindowMode: false)
+            let v = SelectionView(snapshot: snap, session: session)
+            v.frame = bounds
+            return v
+        }
+        func event(_ type: NSEvent.EventType, _ p: CGPoint, _ v: SelectionView) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: v.convert(p, to: nil), modifierFlags: [],
+                               timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                               clickCount: 1, pressure: 1)!
+        }
+        // Desenha a própria view num contexto de bitmap, com origem no topo como na tela.
+        func render(_ v: SelectionView?, dim: CGFloat = 0.08) -> [UInt8]? {
+            guard let ctx = makeTopLeftContext(width: image.width, height: image.height) else { return nil }
+            ctx.setFillColor(CGColor(gray: 0.5, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            ctx.scaleBy(x: snap.scale, y: snap.scale)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            if let v { v.draw(bounds) }
+            else {
+                ctx.setFillColor(NSColor.black.withAlphaComponent(dim).cgColor)
+                ctx.fill(bounds)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            guard let data = ctx.data else { return nil }
+            let bytes = data.assumingMemoryBound(to: UInt8.self)
+            // A linha 0 da memória é o topo da imagem, como a coordenada y da view; tira o padding do bitmap.
+            var pixels = [UInt8]()
+            pixels.reserveCapacity(image.width * image.height * 4)
+            for y in 0..<image.height {
+                let row = bytes.advanced(by: y * ctx.bytesPerRow)
+                pixels.append(contentsOf: UnsafeBufferPointer(start: row, count: image.width * 4))
+            }
+            return pixels
+        }
+        let purposes: [SelectionPurpose] = [.screenshot, .text(lineBreaks: nil), .record, .scrolling, .allInOne]
+        let uniform = render(nil)
+        let outside = render(nil, dim: 0.42)
+        var c9 = uniform != nil && outside != nil
+        var c10 = true
+        var baseline: [UInt8]?
+        for purpose in purposes {
+            let v = view(purpose)
+            v.mouseMoved(with: event(.mouseMoved, center, v))
+            let before = render(v)
+            c9 = c9 && before != nil && before == uniform
+            if purpose == .screenshot { baseline = before }
+            v.needsDisplay = false
+            v.mouseMoved(with: event(.mouseMoved, CGPoint(x: center.x - 90, y: center.y - 70), v))
+            c10 = c10 && !v.needsDisplay && render(v) == before
+            let selection = CGRect(x: center.x - 200, y: center.y - 150, width: 200, height: 150)
+            v.mouseDown(with: event(.leftMouseDown, selection.origin, v))
+            v.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: selection.maxX, y: selection.maxY), v))
+            guard let dragging = render(v), let outside, let uniform else { c9 = false; continue }
+            // Somente seleção + borda e rótulo de tamanho podem diferir do escurecimento.
+            let border = selection.insetBy(dx: -2, dy: -2)
+            let label = CGRect(x: selection.maxX + 8, y: selection.maxY + 8, width: 110, height: 26)
+            var labelChanged = false
+            var interiorChanged = false
+            for y in 0..<image.height {
+                for x in 0..<image.width {
+                    let point = CGPoint(x: (CGFloat(x) + 0.5) / snap.scale,
+                                        y: (CGFloat(y) + 0.5) / snap.scale)
+                    let offset = (y * image.width + x) * 4
+                    let equalOutside = dragging[offset..<offset + 4].elementsEqual(outside[offset..<offset + 4])
+                    if !border.contains(point) && !label.contains(point) && !equalOutside { c9 = false }
+                    if label.contains(point) && !equalOutside { labelChanged = true }
+                    if selection.insetBy(dx: 2, dy: 2).contains(point), !equalOutside { interiorChanged = true }
+                }
+            }
+            c9 = c9 && labelChanged && interiorChanged && dragging != uniform
+        }
+        check(c9, names[0])
+        check(c10, names[1])
+        let defaults = UserDefaults.standard
+        let keys = ["crosshair", "magnifier", "showCoordinates"]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, previous) {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        keys.forEach { defaults.set(true, forKey: $0) }
+        let legacy = view(.screenshot)
+        legacy.mouseMoved(with: event(.mouseMoved, center, legacy))
+        check(baseline != nil && render(legacy) == baseline, names[2])
     }
 
     private static func testEditorDirty() {
