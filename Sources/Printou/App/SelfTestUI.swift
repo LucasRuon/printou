@@ -69,7 +69,6 @@ enum SelfTestUI {
 
     /// Ajustes próprios deste processo (domínio "PrintouTeste"), sem som, cópia nem arquivo fora da pasta do teste.
     private static func configure() {
-        UserDefaults.standard.removePersistentDomain(forName: "PrintouTeste")
         Output.tempFolder = work.appendingPathComponent("capturas", isDirectory: true)
         let s = Settings.shared
         s.saveFolder = work
@@ -89,6 +88,7 @@ enum SelfTestUI {
     }
 
     private static func cleanFiles() {
+        UserDefaults.standard.removePersistentDomain(forName: "PrintouTeste")
         try? FileManager.default.removeItem(at: work)
         for url in (try? FileManager.default.contentsOfDirectory(at: StudioEvents.folder, includingPropertiesForKeys: nil)) ?? []
         where url.lastPathComponent.hasPrefix("PrintouTeste-") {
@@ -709,6 +709,14 @@ enum SelfTestUI {
         try await wait("o Printou fica ativo") { NSApp.isActive }
     }
 
+    /// Quem está usando o Mac pode tomar o foco no meio do teste: devolve o foco e avisa.
+    private static func recoverFocus() async throws {
+        guard !NSApp.isActive else { return }
+        print("NOTA  outro app tomou o foco; voltando")
+        try await activate()
+        try await pause(200)
+    }
+
     private static func goToOtherApp() async throws {
         guard let other = previousApp ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
               other != .current else { throw Problem("nenhum outro app aberto") }
@@ -757,8 +765,10 @@ enum SelfTestUI {
                          isARepeat: false, keyCode: UInt16(code))
     }
 
-    /// A tecla vai para a janela que está com o teclado, como a de verdade. `on`: classe que essa janela precisa ter.
+    /// A tecla vai para a janela que está com o teclado, como a de verdade.
+    /// `on`: classe que essa janela precisa ter; aí o foco é parte do que se testa e ninguém o devolve.
     private static func key(_ code: Int, _ text: String, _ flags: NSEvent.ModifierFlags = [], on kind: NSWindow.Type? = nil) async throws {
+        if kind == nil { try await recoverFocus() }
         try await wait("uma janela com o teclado\(kind.map { " (\($0))" } ?? "")") {
             NSApp.keyWindow.map { w in kind.map { type(of: w) == $0 } ?? true } ?? false
         }
@@ -799,6 +809,7 @@ enum SelfTestUI {
     }
 
     private static func click(button name: String, in window: NSWindow) async throws {
+        try await recoverFocus()
         try await wait("botão \"\(name)\"") { find(name, in: window)?.enabled == true }
         guard let element = find(name, in: window) else { throw Problem("sem o botão \"\(name)\"") }
         try await click(window, at: window.convertPoint(fromScreen: element.frame.center))
