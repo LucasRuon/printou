@@ -263,6 +263,23 @@ final class SelectionView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    /// Sem nada a marcar, a película uniforme vai como cor da camada: nada de desenhar e enviar uma imagem
+    /// do tamanho da tela no primeiro quadro, o trecho mais caro de abrir o seletor. Com seleção, janela ou tela
+    /// em destaque, `draw(_:)` volta a desenhar tudo.
+    override var wantsUpdateLayer: Bool {
+        !session.pickScreen && !session.windowMode && !(selection.map { $0.width > 0 && $0.height > 0 } ?? false)
+    }
+
+    override func updateLayer() {
+        layer?.contents = nil
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(session.freeze ? 0.08 : 0.2).cgColor
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if !wantsUpdateLayer { layer?.backgroundColor = .clear } // a película fica por conta do desenho
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
