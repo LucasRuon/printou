@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash Tests/strings-check.sh
+root=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp -R Sources scripts Tests Resources .github "$tmp/"
@@ -13,7 +14,11 @@ reject() {
     bash Tests/strings-check.sh >out 2>&1 || code=$?
     if [[ $code != 1 ]] || ! grep -Fq "$1" out; then cat out; exit 1; fi
 }
-for statement in 'String(localized: "Untranslated")' 'Text("Untranslated")' 'HUD.error("Untranslated")' 'Toggle("Untranslated", isOn: $state)'; do
+for statement in 'String(localized: "Untranslated")' 'Text("Untranslated")' 'HUD.error("Untranslated")' 'Toggle("Untranslated", isOn: $state)' \
+    'tf.placeholderString = "Untranslated"' 'NSTextField(labelWithString: "Untranslated")' \
+    'panel.prompt = "Untranslated"' 'ContentUnavailableView("Untranslated", systemImage: "photo")' \
+    'model.status = "Untranslated"' 'alert.message = "Untranslated"' 'model.busy = "Untranslated"' \
+    'image.accessibilityDescription = "Untranslated"' 'row(prompt: "Untranslated")' 'note(text: "Untranslated")'; do
     echo "$statement" >Sources/Example.swift
     reject Untranslated
 done
@@ -27,8 +32,14 @@ reject 'Dead key'
 mv backup "$catalog"
 echo 'PASS unused translation'
 for directory in Sources scripts Tests .github; do
-    printf '\n// \303\243\n' >"$directory/Example.swift"
-    reject "$directory/Example.swift:2"
+    python3 - <<'PYTHON' >"$directory/Example.swift"
+for letter in "\u00e3\u00f5\u00e7\u00e1\u00e9\u00ed\u00f3\u00fa\u00e2\u00ea\u00f4\u00e0":
+    print("//", letter)
+PYTHON
+    reject "$directory/Example.swift:1:"
+    for line in {1..12}; do
+        grep -Fq "$directory/Example.swift:$line: unexpected accent" out
+    done
     rm "$directory/Example.swift"
 done
 echo 'PASS accent guard'
@@ -89,3 +100,14 @@ swiftc probe.swift -o "$app/MacOS/Printou"
 for list in en-US es-ES; do "$app/MacOS/Printou" en -AppleLanguages "($list)"; done
 for list in pt-BR pt-PT fr-FR,pt-BR; do "$app/MacOS/Printou" pt-BR -AppleLanguages "($list)"; done
 echo "PASS native language lookup"
+
+# Launch Printou twice against the same interrupted recording in an isolated app domain.
+(cd "$root" && swift build)
+rm "$app/MacOS/Printou"
+cp "$root/.build/debug/Printou" "$app/MacOS/Printou"
+plutil -replace CFBundleIdentifier -string "app.printou.Tests.$(uuidgen)" "$app/Info.plist"
+for lang in en pt-BR; do
+    "$app/MacOS/Printou" --selftest "$tmp/recovery" --language-only "$lang" -AppleLanguages "($lang)"
+done
+"$app/MacOS/Printou" --selftest "$tmp/recovery" --language-only en -AppleLanguages '(en)' -fileNamePattern 'Shot {data}'
+echo "PASS language changes"

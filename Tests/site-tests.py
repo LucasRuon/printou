@@ -1,4 +1,6 @@
 """Run with Python, Playwright (Chromium) and PyYAML from the repository root."""
+import os
+import subprocess
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -139,7 +141,7 @@ def test_browser(browser, url):
     assert page.goto(url + "missing").status == 404
 
 
-def check_deployment():
+def check_deployment(url, root):
     workflow = yaml.load(Path(".github/workflows/pages.yml").read_text(), Loader=yaml.BaseLoader)
     push = workflow["on"]["push"]
     assert push["branches"] == ["main"] and "site/**" in push["paths"]
@@ -151,7 +153,27 @@ def check_deployment():
     deploy = next(i for i, step in enumerate(steps) if step.get("uses", "").startswith("actions/deploy-pages@"))
     assert upload < deploy and steps[upload]["with"]["path"] == "site"
     assert any("cp -R docs/imagens site/images" in step.get("run", "") for step in steps[:upload])
-    assert any("cmp site/index.html" in step.get("run", "") for step in steps[deploy+1:])
+    assert workflow["jobs"]["deploy"]["if"] == "github.ref == 'refs/heads/main'"
+    verify = steps[deploy + 1]
+    assert verify["env"]["URL"] == "${{ steps.pages.outputs.page_url }}"
+    assert 'bash Tests/verify-pages.sh "$URL"' in verify["run"]
+
+    artifact = root.parent / "artifact"
+    copytree(root, artifact)
+
+    def published():
+        return subprocess.run(["bash", "Tests/verify-pages.sh", url, artifact],
+                              env={**os.environ, "GITHUB_SHA": "test"}, capture_output=True).returncode == 0
+
+    assert published()
+    for relative in ("index.html", "style.css", "language.js", "images/en/ajustes.png"):
+        asset = root / relative
+        current = asset.read_bytes()
+        asset.write_bytes(b"old revision")
+        assert not published(), relative
+        asset.write_bytes(current)
+    (root / "language.js").unlink()
+    assert not published()
     print("PASS deployment")
 
 
@@ -168,8 +190,9 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
         Thread(target=server.serve_forever, daemon=True).start()
         browser = playwright.chromium.launch(headless=True)
         try:
-            test_browser(browser, f"http://127.0.0.1:{server.server_port}/printou/")
+            url = f"http://127.0.0.1:{server.server_port}/printou/"
+            test_browser(browser, url)
+            check_deployment(url, root)
         finally:
             browser.close()
             server.shutdown()
-    check_deployment()

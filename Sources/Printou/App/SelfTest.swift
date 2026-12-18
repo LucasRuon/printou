@@ -12,6 +12,18 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         print("Printou selftest → \(outputDir.path)")
         defer { print(failures == 0 ? "RESULT: all passed" : "RESULT: \(failures) failure(s)") }
+        if let index = CommandLine.arguments.firstIndex(of: "--language-only") {
+            check(CommandLine.arguments.dropFirst(index + 1).first == AppLanguage.current.rawValue, "bundle language")
+            let expected = AppLanguage.current == .english ? "Printou {date} at {time}" : "Printou {date} \u{e0}s {time}"
+            if CommandLine.arguments.contains("-fileNamePattern") {
+                check(Settings.shared.fileNamePattern == "Shot {data}", "saved filename pattern")
+            } else {
+                check(UserDefaults.standard.object(forKey: "fileNamePattern") == nil
+                      && Settings.shared.fileNamePattern == expected, "initial filename pattern")
+            }
+            testLanguage(outputDir)
+            return failures == 0 ? 0 : 1
+        }
         testCaptureScene()
         if CommandLine.arguments.contains("--capture-only") { return failures == 0 ? 0 : 1 }
         testEditorDirty()
@@ -31,7 +43,7 @@ enum SelfTest {
         testSelectionDrawing()
         testParallelPhotos()
         testSettings()
-        testLanguage()
+        testLanguage(outputDir)
         return failures == 0 ? 0 : 1
     }
 
@@ -670,7 +682,7 @@ enum SelfTest {
         _ = kVK_ANSI_4
     }
 
-    private static func testLanguage() {
+    private static func testLanguage(_ outputDir: URL) {
         func system(_ languages: String...) -> AppLanguage {
             AppLanguage.system.resolve(languages)
         }
@@ -697,12 +709,23 @@ enum SelfTest {
               && AppLanguage.portuguese.resolve(["en"]) == .portuguese
               && system("en-GB", "pt-BR") == .english, "language precedence")
 
-        let manifest = RecordingManifest(segments: [], asGIF: false, scale: 1)
-        manifest.save()
-        let path = Output.tempFolder.appendingPathComponent("Recuperar/\(manifest.id.uuidString).json")
-        check(FileManager.default.fileExists(atPath: path.path)
-              && RecordingManifest.pending().contains { $0.id == manifest.id }, "recording recovery folder")
-        manifest.remove()
+        // Read the same pre-localization manifest on both launches, outside the user's cache.
+        let originalFolder = Output.tempFolder
+        Output.tempFolder = outputDir
+        defer { Output.tempFolder = originalFolder }
+        let folder = outputDir.appendingPathComponent("Recuperar", isDirectory: true)
+        let id = "93CBAE78-9228-479A-9FD0-877A05D125A2"
+        let path = folder.appendingPathComponent("\(id).json")
+        if !FileManager.default.fileExists(atPath: path.path) {
+            let legacy = """
+            {"id":"\(id)","segments":["segment-1.mp4"],"asGIF":true,"scale":2,"started":12345}
+            """
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(legacy.utf8).write(to: path, options: .withoutOverwriting)
+        }
+        let found = RecordingManifest.pending().first { $0.id.uuidString == id }
+        check(found?.segments == ["segment-1.mp4"] && found?.asGIF == true && found?.scale == 2
+              && found?.started.timeIntervalSinceReferenceDate == 12345, "recording recovery folder")
 
         let suite = "PrintouTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

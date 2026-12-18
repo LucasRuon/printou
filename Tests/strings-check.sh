@@ -18,8 +18,8 @@ accent = re.compile("[\u00e3\u00f5\u00e7\u00e1\u00e9\u00ed\u00f3\u00fa\u00e2\u00
 # Match literals before comments so a printou:// URL never ends the line.
 tokens = re.compile(r'"((?:[^"\\]|\\.)*)"|//[^\n]*|/\*.*?\*/', re.S)
 localized = re.compile(r'(?:String\s*\(\s*localized:|NSLocalizedString\s*\(|localizedString\s*\(\s*forKey:)\s*$')
-swiftui = re.compile(r'\b(?:Text|Label|Button|Toggle|Picker|Section|TextField|Stepper|Menu|GroupBox|Link|help|navigationTitle|accessibilityLabel)\s*\(\s*$')
-plain = re.compile(r'(?:\b(?:Note|HUD\.show|HUD\.error|row)\s*\(|\b(?:title|withTitle|accessibilityDescription|NSLocalizedDescriptionKey|help):|\.(?:title|messageText|informativeText|toolTip)\s*=)\s*$')
+swiftui = re.compile(r'\b(?:Text|Label|Button|Toggle|Picker|Section|TextField|Stepper|Menu|GroupBox|ContentUnavailableView|Link|help|navigationTitle|accessibilityLabel)\s*\(\s*$')
+plain = re.compile(r'(?:\b(?:Note|HUD\.show|HUD\.error|row)\s*\(|(?<!\.)\b(?:labelWithString|placeholderString|prompt|text|message|title|withTitle|accessibilityDescription|NSLocalizedDescriptionKey|help):|\.(?:title|messageText|informativeText|toolTip|placeholderString|prompt|status|message|busy|accessibilityDescription|stringValue)\s*=)\s*$')
 formats = re.compile(r'%(?:\d+\$)?[-+0-9.]*l*[a-zA-Z@%]')
 
 for directory in ("Sources", "scripts", "Tests", ".github"):

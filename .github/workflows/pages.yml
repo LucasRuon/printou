@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'Tests/verify-pages.sh'
       - 'docs/imagens/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -39,8 +40,7 @@ jobs:
           URL: ${{ steps.pages.outputs.page_url }}
         run: |
           for attempt in {1..12}; do
-            if [ "$(curl --max-time 10 -sS -w '%{http_code}' -o published.html "$URL?rev=$GITHUB_SHA&attempt=$attempt")" = 200 ] &&
-               cmp site/index.html published.html; then
+            if bash Tests/verify-pages.sh "$URL"; then
               exit 0
             fi
             sleep 5
