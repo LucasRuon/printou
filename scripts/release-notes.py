@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Monta as notas de uma release do Printou a partir dos pull requests mesclados desde a última tag.
+"""Collect release notes from pull requests merged since the previous tag.
 
-Uso: python3 scripts/release-notes.py --tag v1.3.0 --sha256 <hash> [--repo dono/nome] [--head REF]
+Usage: python3 scripts/release-notes.py --tag v1.3.0 --sha256 <hash> [--repo owner/name] [--head REF]
 
-Cada pull request pode trazer uma seção "## Notas da release" (ou "## Release notes") com o texto
-para quem usa o app. Pull requests sem a seção ficam de fora (docs, testes, ferramentas).
-Se nenhum tiver a seção, as notas listam os títulos dos pull requests.
-Lê os pull requests com o gh (GH_TOKEN no CI).
+List user-facing changes from each PR's "## Release notes" section (also
+accepting the previous Portuguese heading). If no PR includes notes, fall
+back to PR titles. Uses the GitHub CLI with GH_TOKEN in CI.
 """
 import argparse
 import json
@@ -56,7 +55,7 @@ def release_section(body):
 
 
 def cite(lines, number):
-    """Acrescenta (#N) aos itens de primeiro nível que ainda não citam o pull request."""
+    """Append (#N) to top-level items that do not already cite the PR."""
     return [f"{line} (#{number})" if line.startswith("- ") and f"#{number}" not in line else line
             for line in lines]
 
@@ -69,18 +68,18 @@ def compose(repo, tag, sha256, previous, pulls):
         if section:
             notes += section + [""]
         titles.append(f"- {pull['title']} (#{pull['number']})")
-    body = "\n".join(notes).strip() or "\n".join(titles) or "- Versão de manutenção."
+    body = "\n".join(notes).strip() or "\n".join(titles) or "- Maintenance release."
     parts = [
         f"# Printou {version}",
         body,
-        "## Instalar ou atualizar",
+        "## Install or update",
         f"```bash\ncurl -fsSL --retry 3 https://github.com/{repo}/releases/download/{tag}/install.sh | bash\n```",
-        "O instalador fecha e substitui a cópia existente. Depois de atualizar, o macOS pode pedir de novo "
-        "a permissão de Gravação de Tela. Requer macOS 26 ou mais recente e Apple Silicon.",
-        f"SHA-256 do `Printou-{version}.dmg`: `{sha256}`",
+        "The installer closes and replaces the existing copy. When updating from a differently signed version, macOS may ask for "
+        "Screen Recording permission again. Updates signed with the same certificate preserve permissions. Requires macOS 26 or later and Apple Silicon.",
+        f"SHA-256 of `Printou-{version}.dmg`: `{sha256}`",
     ]
     if previous:
-        parts.append(f"**Todas as mudanças:** https://github.com/{repo}/compare/{previous}...{tag}")
+        parts.append(f"**Full changelog** https://github.com/{repo}/compare/{previous}...{tag}")
     return "\n\n".join(parts) + "\n"
 
 

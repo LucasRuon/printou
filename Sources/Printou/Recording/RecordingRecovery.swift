@@ -1,13 +1,13 @@
 import AppKit
 import AVFoundation
 
-/// Espaço livre no disco onde as gravações são escritas.
+/// Available space on the recording volume.
 enum DiskSpace {
-    /// Abaixo disso, nem começa a gravar.
+    /// Refuse to start below this limit.
     static let minimumToStart: Int64 = 300 * 1_048_576
-    /// Abaixo disso, avisa durante a gravação.
+    /// Warn during recording below this limit.
     static let warning: Int64 = 1_000 * 1_048_576
-    /// Abaixo disso, encerra a gravação para não perder o que já foi gravado.
+    /// Stop below this limit to preserve the recording.
     static let critical: Int64 = 150 * 1_048_576
 
     static func available(at url: URL = Output.tempFolder) -> Int64? {
@@ -21,7 +21,7 @@ enum DiskSpace {
     }
 }
 
-/// Registro em disco de uma gravação em andamento, para recuperar os trechos se o app travar.
+/// Persist recording progress so completed segments survive a crash.
 struct RecordingManifest: Codable {
     var id = UUID()
     var segments: [String]
@@ -30,6 +30,7 @@ struct RecordingManifest: Codable {
     var started = Date()
 
     private static var folder: URL {
+        // Keep the original on-disk name across upgrades and language changes.
         let url = Output.tempFolder.appendingPathComponent("Recuperar", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -52,7 +53,7 @@ struct RecordingManifest: Codable {
     }
 }
 
-/// Na abertura do app: oferece recuperar gravações que ficaram pela metade (travamento, queda de energia).
+/// Offer recovery after an interrupted recording on the next launch.
 enum RecordingRecovery {
     @MainActor
     static func offerRecovery() {
@@ -63,8 +64,8 @@ enum RecordingRecovery {
         }
     }
 
-    /// Separa os trechos que o AVFoundation consegue abrir dos incompletos: o que estava sendo gravado
-    /// na hora do travamento costuma ficar sem o índice final do MP4 e não é recuperável.
+    /// Separate playable segments from incomplete files. A crash usually leaves the active
+    /// segment without the final MP4 index, so AVFoundation cannot open it.
     nonisolated static func classify(_ manifest: RecordingManifest) async -> (playable: [(url: URL, duration: Double)], broken: [URL]) {
         var playable: [(url: URL, duration: Double)] = []
         var broken: [URL] = []
@@ -93,14 +94,14 @@ enum RecordingRecovery {
 
         let total = playable.reduce(0) { $0 + $1.duration }
         let alert = NSAlert()
-        alert.messageText = "Há uma gravação interrompida"
+        alert.messageText = String(localized: "An interrupted recording is available")
         let when = manifest.started.formatted(date: .abbreviated, time: .shortened)
-        var info = "Gravada em \(when). Dá para recuperar \(Int(total / 60)) min \(Int(total) % 60) s"
-        info += playable.count > 1 ? " (\(playable.count) trechos)." : "."
-        if !broken.isEmpty { info += " O último trecho ficou incompleto e será descartado." }
+        var info = String(format: String(localized: "Recorded on %@. You can recover %@ min %@ s"), when, String(Int(total / 60)), String(Int(total) % 60))
+        info += playable.count > 1 ? String(format: String(localized: " (%@ segments)."), String(playable.count)) : "."
+        if !broken.isEmpty { info += String(localized: " The last segment is incomplete and will be discarded.") }
         alert.informativeText = info
-        alert.addButton(withTitle: "Recuperar")
-        alert.addButton(withTitle: "Descartar")
+        alert.addButton(withTitle: String(localized: "Recover"))
+        alert.addButton(withTitle: String(localized: "Discard"))
         NSApp.activate(ignoringOtherApps: true)
         let recover = alert.runModal() == .alertFirstButtonReturn
 
@@ -115,14 +116,14 @@ enum RecordingRecovery {
 
         var final = playable[0].url
         if playable.count > 1 {
-            let dest = Output.uniqueURL(in: Output.tempFolder, name: Output.baseName(date: manifest.started) + " recuperada", ext: "mp4")
+            let dest = Output.uniqueURL(in: Output.tempFolder, name: Output.baseName(date: manifest.started) + String(localized: " recovered"), ext: "mp4")
             do {
-                HUD.show("Juntando os trechos…", symbol: "hourglass")
+                HUD.show(String(localized: "Joining segments…"), symbol: "hourglass")
                 try await VideoExporter.concatenate(playable.map(\.url), to: dest)
                 playable.forEach { try? FileManager.default.removeItem(at: $0.url) }
                 final = dest
             } catch {
-                HUD.error("Não consegui juntar os trechos: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t join segments: %@"), error.localizedDescription))
             }
         }
         await CaptureCoordinator.shared.deliverVideo(final, scale: CGFloat(manifest.scale), asGIF: manifest.asGIF)

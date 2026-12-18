@@ -1,0 +1,41 @@
+Printou — First launch
+
+macOS may block Printou because it is not notarized by Apple.
+The project does not have a paid Apple Developer account.
+
+Drag Printou to Applications and try opening it. If macOS blocks it,
+continue only if you trust the download. Choose one of these options.
+
+1. Go to System Settings › Privacy & Security › Open Anyway.
+   Confirm that you want to open Printou.
+
+2. Or run this command in Terminal, then open Printou again.
+
+   xattr -dr com.apple.quarantine /Applications/Printou.app
+
+macOS will then ask for Screen Recording permission. Allow Printou to
+record the screen and reopen the app if prompted.
+
+https://lucasruon.github.io/printou/
+
+------------------------------------------------------------------------
+
+Printou — Primeira abertura
+
+O macOS pode bloquear o Printou porque ele não é notarizado pela Apple.
+O projeto não tem uma conta de desenvolvedor paga.
+
+Arraste o Printou para Aplicativos e tente abri-lo. Se o macOS bloquear
+o app, prossiga só se confiar no download. Escolha uma das opções abaixo.
+
+1. Vá a Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim.
+   Confirme que deseja abrir o Printou.
+
+2. Ou execute este comando no Terminal e abra o Printou de novo.
+
+   xattr -dr com.apple.quarantine /Applications/Printou.app
+
+Depois, o macOS vai pedir permissão de Gravação de Tela. Permita que o
+Printou grave a tela e reabra o app se o macOS pedir.
+
+https://lucasruon.github.io/printou/

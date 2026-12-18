@@ -1,15 +1,16 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 
-/// Quando mostrar a tela de boas-vindas: uma vez, na primeira abertura depois de instalar (ou de atualizar para uma versão que a tem).
+/// Show Welcome once after installation or an upgrade introducing it.
 enum Welcome {
     static let key = "welcomeShown"
 
     static func shouldShow(defaults: UserDefaults = .standard) -> Bool { !defaults.bool(forKey: key) }
     static func markShown(defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
 
-    /// Os atalhos que valem a pena mostrar logo de cara.
+    /// Shortcuts featured during onboarding.
     static let featuredShortcuts: [HotkeyAction] = [.captureArea, .captureWindow, .scrollingCapture, .recordScreen]
 }
 
@@ -29,7 +30,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Fecha pelos botões da própria tela ("Começar" e "Fazer a primeira captura"): também marca como vista.
+    /// Both action buttons dismiss Welcome and mark it as seen.
     static func finish() {
         Welcome.markShown()
         shared?.window?.close()
@@ -50,7 +51,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Fechar pelo botão vermelho conta como "já vi". Encerrar o app com a janela aberta não conta.
+    /// The red close button counts as seen. Quitting with the window open does not.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         Welcome.markShown()
         return true
@@ -81,13 +82,13 @@ private struct WelcomeView: View {
         .onReceive(poll) { _ in hasScreenAccess = Permissions.hasScreenCapture }
     }
 
-    // MARK: Partes
+    // MARK: Components
 
     private var header: some View {
         VStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
-            Text("Bem-vindo ao Printou").font(.system(size: 28, weight: .bold))
-            Text("Capture, grave e anote a tela do Mac com um atalho.\nSão três passos para começar.")
+            Text(String(localized: "Welcome to Printou")).font(.system(size: 28, weight: .bold))
+            Text(String(localized: "Capture, record, and annotate your Mac screen with a shortcut.\nGet started in three steps."))
                 .font(.system(size: 14)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -95,28 +96,28 @@ private struct WelcomeView: View {
     }
 
     private var permissionStep: some View {
-        StepCard(number: 1, done: hasScreenAccess, title: "Permitir a gravação de tela",
-                 text: "Sem essa permissão o macOS não deixa o Printou ver a tela. Tudo fica no seu Mac, nada é enviado.") {
+        StepCard(number: 1, done: hasScreenAccess, title: String(localized: "Allow Screen Recording"),
+                 text: String(localized: "macOS requires permission for Printou to see the screen. Everything stays on your Mac.")) {
             if hasScreenAccess {
-                Label("Permitido", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 13, weight: .semibold))
+                Label(String(localized: "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 13, weight: .semibold))
             } else {
                 VStack(alignment: .trailing, spacing: 6) {
-                    Button("Permitir…", action: requestScreenAccess).glassButton(prominent: true)
-                    Button("Abrir Ajustes do Sistema", action: openPrivacySettings).buttonStyle(.link).font(.system(size: 11))
+                    Button(String(localized: "Allow…"), action: requestScreenAccess).glassButton(prominent: true)
+                    Button(String(localized: "Open System Settings"), action: openPrivacySettings).buttonStyle(.link).font(.system(size: 11))
                 }
             }
         } extra: {
             if !hasScreenAccess {
-                Text("Depois de ativar, o macOS pode pedir para reabrir o Printou.")
+                Text(String(localized: "After you grant access, macOS may ask you to reopen Printou."))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
     }
 
     private var shortcutsStep: some View {
-        StepCard(number: 2, done: false, title: "Conhecer os atalhos",
-                 text: "Funcionam em qualquer app. O ícone do Printou fica na barra de menus, no canto superior direito.") {
-            Button("Mudar…") { SettingsWindowController.show() }.glassButton()
+        StepCard(number: 2, done: false, title: String(localized: "Learn the shortcuts"),
+                 text: String(localized: "They work in any app. Look for Printou in the menu bar at the top right.")) {
+            Button(String(localized: "Change…")) { SettingsWindowController.show() }.glassButton()
         } extra: {
             VStack(spacing: 6) {
                 ForEach(Welcome.featuredShortcuts) { action in
@@ -132,26 +133,26 @@ private struct WelcomeView: View {
     }
 
     private var startupStep: some View {
-        StepCard(number: 3, done: false, title: "Escolher como usar",
-                 text: "Dá para mudar tudo depois, em Ajustes.") {
+        StepCard(number: 3, done: false, title: String(localized: "Choose your preferences"),
+                 text: String(localized: "You can change these later in Settings.")) {
             EmptyView()
         } extra: {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Abrir ao iniciar o Mac", isOn: $launchAtLogin)
+                Toggle(String(localized: "Launch at login"), isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do {
                             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                         } catch {
                             launchAtLogin = SMAppService.mainApp.status == .enabled
-                            HUD.error("Não consegui alterar: \(error.localizedDescription)")
+                            HUD.error(String(format: String(localized: "Couldn’t change setting: %@"), error.localizedDescription))
                         }
                     }
                 HStack {
                     Image(systemName: "folder").foregroundStyle(.secondary)
-                    Text("Salvar em").font(.system(size: 13))
+                    Text(String(localized: "Save to")).font(.system(size: 13))
                     Text(settings.saveFolder.lastPathComponent).font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Button("Escolher…", action: chooseFolder).glassButton()
+                    Button(String(localized: "Choose…"), action: chooseFolder).glassButton()
                 }
             }
             .padding(.top, 2)
@@ -161,27 +162,27 @@ private struct WelcomeView: View {
     private var footer: some View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                Button("Fazer a primeira captura") {
+                Button(String(localized: "Take Your First Screenshot")) {
                     WelcomeWindowController.finish()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { CaptureCoordinator.shared.perform(.captureArea) }
                 }
                 .glassButton().disabled(!hasScreenAccess)
-                Button("Começar") { WelcomeWindowController.finish() }.glassButton(prominent: true)
+                Button(String(localized: "Get Started")) { WelcomeWindowController.finish() }.glassButton(prominent: true)
             }
             .controlSize(.large)
-            Text("Microfone, câmera e teclas na gravação: o macOS pergunta só quando você usar.")
+            Text(String(localized: "macOS asks for microphone, camera, and keystroke permissions only when you use those features."))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
         .padding(.bottom, 26)
     }
 
-    // MARK: Ações
+    // MARK: Actions
 
     private func requestScreenAccess() {
         let asked = UserDefaults.standard.bool(forKey: "askedScreenCapture")
         UserDefaults.standard.set(true, forKey: "askedScreenCapture")
         if asked {
-            openPrivacySettings() // o macOS só mostra o pedido uma vez; depois é pelos Ajustes
+            openPrivacySettings() // macOS only prompts once, then directs users to Settings
         } else {
             hasScreenAccess = CGRequestScreenCaptureAccess()
         }
@@ -197,12 +198,12 @@ private struct WelcomeView: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = settings.saveFolder
-        panel.prompt = "Escolher"
+        panel.prompt = String(localized: "Choose")
         if panel.runModal() == .OK, let url = panel.url { settings.saveFolder = url }
     }
 }
 
-/// Um passo numerado da tela de boas-vindas: título, texto, um controle à direita e conteúdo extra embaixo.
+/// A numbered step with a title, description, trailing control and optional content below.
 private struct StepCard<Trailing: View, Extra: View>: View {
     let number: Int
     let done: Bool
@@ -245,7 +246,7 @@ private struct StepCard<Trailing: View, Extra: View>: View {
     }
 }
 
-/// O atalho desenhado como teclas (⌃ ⇧ 4).
+/// Shortcut rendered as keycaps (⌃ ⇧ 4).
 private struct KeyCaps: View {
     let text: String
 

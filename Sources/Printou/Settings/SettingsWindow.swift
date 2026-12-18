@@ -23,7 +23,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 860, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.title = "Ajustes do Printou"
+        window.title = String(localized: "Printou Settings")
         window.toolbarStyle = .unified
         window.minSize = CGSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
@@ -44,15 +44,15 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "Geral"
-        case .shortcuts: "Atalhos"
-        case .quickAccess: "Acesso rápido"
-        case .wallpaper: "Papel de parede"
-        case .screenshots: "Capturas"
-        case .recording: "Gravação de tela"
-        case .annotate: "Anotar"
-        case .advanced: "Avançado"
-        case .about: "Sobre"
+        case .general: String(localized: "General")
+        case .shortcuts: String(localized: "Shortcuts")
+        case .quickAccess: String(localized: "Quick Access")
+        case .wallpaper: String(localized: "Wallpaper")
+        case .screenshots: String(localized: "Screenshots")
+        case .recording: String(localized: "Screen Recording")
+        case .annotate: String(localized: "Annotate")
+        case .advanced: String(localized: "Advanced")
+        case .about: String(localized: "About")
         }
     }
 
@@ -132,7 +132,7 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Componentes
+// MARK: - Components
 
 private struct OptionPicker<T: SettingOption>: View {
     let title: String
@@ -150,74 +150,115 @@ private struct Note: View {
     var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
 }
 
-// MARK: - Geral
+// MARK: - General
 
 private struct GeneralPane: View {
     @ObservedObject var settings: Settings
+    @State private var relaunching = false
+
+    private func relaunch() {
+        guard !RecordingController.shared.isRecording,
+              !NSApp.windows.contains(where: { window in
+                  guard window.isVisible else { return false }
+                  return (window.windowController as? EditorWindowController)?.doc.isDirty == true
+                      || window.windowController is VideoEditorWindowController
+              }) else {
+            HUD.error(String(localized: "Finish recording and close open edits before relaunching."))
+            return
+        }
+        relaunching = true
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = ["--relaunch-from", String(ProcessInfo.processInfo.processIdentifier)]
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { app, _ in
+            DispatchQueue.main.async {
+                if app != nil {
+                    NSApp.terminate(nil)
+                } else {
+                    relaunching = false
+                    HUD.error(String(localized: "Couldn’t reopen Printou."))
+                }
+            }
+        }
+    }
+
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Form {
-            Section("App") {
-                Toggle("Abrir ao iniciar o Mac", isOn: $launchAtLogin)
+            Section(String(localized: "App")) {
+                Picker(String(localized: "Language"), selection: $settings.language) {
+                    Text(String(localized: "System")).tag(AppLanguage.system)
+                    Text(verbatim: "English").tag(AppLanguage.english)
+                    Text(verbatim: "Portugu\u{ea}s").tag(AppLanguage.portuguese)
+                }
+                if settings.language.requiresRelaunch {
+                    HStack {
+                        Text(String(localized: "Relaunch Printou to use the new language."))
+                        Spacer()
+                        Button(String(localized: "Relaunch Now")) { relaunch() }
+                            .disabled(relaunching)
+                    }
+                }
+                Toggle(String(localized: "Launch at login"), isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do {
                             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                         } catch {
                             launchAtLogin = SMAppService.mainApp.status == .enabled
-                            HUD.error("Não consegui alterar: \(error.localizedDescription)")
+                            HUD.error(String(format: String(localized: "Couldn’t change setting: %@"), error.localizedDescription))
                         }
                     }
-                Toggle("Mostrar ícone na barra de menus", isOn: $settings.showMenuBarIcon)
+                Toggle(String(localized: "Show icon in the menu bar"), isOn: $settings.showMenuBarIcon)
                 if !settings.showMenuBarIcon {
-                    Note("Sem o ícone, abra o Printou de novo (pelo Spotlight ou Aplicativos) para ver os Ajustes.")
+                    Note(String(localized: "To open Settings without the icon, reopen Printou from Spotlight or Applications."))
                 }
             }
-            Section("Captura") {
-                Toggle("Ocultar ícones da mesa ao capturar", isOn: $settings.hideDesktopIcons)
-                Note("O papel de parede usado para cobrir os ícones é o da sua mesa.")
+            Section(String(localized: "Screenshot")) {
+                Toggle(String(localized: "Hide desktop icons during capture"), isOn: $settings.hideDesktopIcons)
+                Note(String(localized: "Printou uses your desktop wallpaper to cover the icons."))
             }
-            Section("Sons") {
-                Toggle("Tocar sons", isOn: $settings.playSound)
+            Section(String(localized: "Sounds")) {
+                Toggle(String(localized: "Play sounds"), isOn: $settings.playSound)
                 HStack {
-                    OptionPicker(title: "Som do obturador", selection: $settings.shutterSound)
+                    OptionPicker(title: String(localized: "Shutter sound"), selection: $settings.shutterSound)
                     Button { Sound.sound(settings.shutterSound)?.play() } label: { Image(systemName: "play.fill") }
                         .buttonStyle(.borderless)
-                        .help("Ouvir")
+                        .help(String(localized: "Listen"))
                 }
                 .disabled(!settings.playSound)
             }
             Section {
                 HStack {
-                    Text("Local de exportação")
+                    Text(String(localized: "Export location"))
                     Spacer()
                     Label(settings.saveFolder.lastPathComponent, systemImage: "folder.fill").foregroundStyle(.secondary)
-                    Button("Escolher…") { chooseFolder() }
+                    Button(String(localized: "Choose…")) { chooseFolder() }
                 }
             } header: {
-                Text("Exportação")
+                Text(String(localized: "Export"))
             } footer: {
-                Note("Pasta usada ao salvar pelo acesso rápido, depois da captura e nas outras ações de salvar.")
+                Note(String(localized: "The folder for files saved from Quick Access, after capture, or with other save actions."))
             }
             Section {
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
                     GridRow {
-                        Text("Ação").foregroundStyle(.secondary)
-                        Text("Captura").foregroundStyle(.secondary).gridColumnAlignment(.center)
-                        Text("Gravação").foregroundStyle(.secondary).gridColumnAlignment(.center)
+                        Text(String(localized: "Action")).foregroundStyle(.secondary)
+                        Text(String(localized: "Screenshot")).foregroundStyle(.secondary).gridColumnAlignment(.center)
+                        Text(String(localized: "Recording")).foregroundStyle(.secondary).gridColumnAlignment(.center)
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
-                    row("Mostrar acesso rápido", $settings.showQuickAccess, $settings.afterRecQuickAccess)
-                    row("Copiar para a área de transferência", $settings.copyToClipboard, $settings.afterRecCopy)
-                    row("Salvar", $settings.saveToFile, $settings.afterRecSave)
-                    row("Abrir o editor de anotação", $settings.afterShotAnnotate, nil)
-                    row("Fixar na tela", $settings.afterShotPin, nil)
-                    row("Abrir o editor de vídeo", nil, $settings.afterRecEditor)
+                    row(String(localized: "Show Quick Access"), $settings.showQuickAccess, $settings.afterRecQuickAccess)
+                    row(String(localized: "Copy to clipboard"), $settings.copyToClipboard, $settings.afterRecCopy)
+                    row(String(localized: "Save"), $settings.saveToFile, $settings.afterRecSave)
+                    row(String(localized: "Open the annotation editor"), $settings.afterShotAnnotate, nil)
+                    row(String(localized: "Pin to Screen"), $settings.afterShotPin, nil)
+                    row(String(localized: "Open the video editor"), nil, $settings.afterRecEditor)
                 }
             } header: {
-                Text("Depois de capturar")
+                Text(String(localized: "After Capture"))
             } footer: {
-                Note("Escolha o que acontece depois de uma captura de tela ou gravação.")
+                Note(String(localized: "Choose what happens after taking a screenshot or recording."))
             }
         }
     }
@@ -250,7 +291,7 @@ private struct GeneralPane: View {
     }
 }
 
-// MARK: - Atalhos
+// MARK: - Shortcuts
 
 private struct ShortcutsPane: View {
     @ObservedObject var settings: Settings
@@ -266,13 +307,13 @@ private struct ShortcutsPane: View {
                 Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Atalhos do macOS (⇧⌘3, ⇧⌘4, ⇧⌘5)")
-                            Text(SystemShortcuts.macOSShortcutsEnabled ? "Hoje são do macOS." : "Desligados no macOS: podem ser usados pelo Printou.")
+                            Text(String(localized: "macOS shortcuts (⇧⌘3, ⇧⌘4, ⇧⌘5)"))
+                            Text(SystemShortcuts.macOSShortcutsEnabled ? String(localized: "Currently assigned to macOS.") : String(localized: "Disabled in macOS and available to Printou."))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Usar no Printou") { SystemShortcuts.adopt() }
-                        Button("Devolver ao macOS") { SystemShortcuts.giveBack() }
+                        Button(String(localized: "Use in Printou")) { SystemShortcuts.adopt() }
+                        Button(String(localized: "Restore to macOS")) { SystemShortcuts.giveBack() }
                     }
                 }
             }
@@ -303,23 +344,23 @@ private struct ShortcutsPane: View {
                             KeyCap(String(tool.shortcut).uppercased())
                         }
                     }
-                    if matches("tamanho") {
-                        HStack { Text("Aumentar tamanho da ferramenta"); Spacer(); KeyCap("=") }
-                        HStack { Text("Diminuir tamanho da ferramenta"); Spacer(); KeyCap("-") }
+                    if matches(String(localized: "size")) {
+                        HStack { Text(String(localized: "Increase tool size")); Spacer(); KeyCap("=") }
+                        HStack { Text(String(localized: "Decrease tool size")); Spacer(); KeyCap("-") }
                     }
                 } header: {
-                    Text("Ferramentas do editor")
+                    Text(String(localized: "Editor Tools"))
                 } footer: {
-                    Note("Teclas de uma letra, usadas com o editor aberto.")
+                    Note(String(localized: "Single-key shortcuts available in the editor."))
                 }
             }
             Section {
-                Button("Restaurar padrões") { settings.resetHotkeys() }
+                Button(String(localized: "Restore Defaults")) { settings.resetHotkeys() }
             } footer: {
-                Note("Clique num atalho e pressione a nova combinação. ⌫ apaga, Esc cancela. Para usar ⌘⇧3/⌘⇧4, desative antes os atalhos de captura do macOS em Ajustes do Sistema › Teclado › Atalhos.")
+                Note(String(localized: "Click a shortcut and press the new combination. Press ⌫ to clear or Esc to cancel. To use ⌘⇧3/⌘⇧4, first disable macOS screenshot shortcuts in System Settings › Keyboard › Keyboard Shortcuts."))
             }
         }
-        .searchable(text: $search, placement: .toolbar, prompt: "Buscar atalhos")
+        .searchable(text: $search, placement: .toolbar, prompt: String(localized: "Search shortcuts"))
     }
 }
 
@@ -335,7 +376,7 @@ private struct KeyCap: View {
     }
 }
 
-/// Botão que grava uma combinação de teclas.
+/// Record a keyboard shortcut.
 struct ShortcutRecorder: View {
     @Binding var hotkey: Hotkey?
     @State private var recording = false
@@ -343,7 +384,7 @@ struct ShortcutRecorder: View {
 
     var body: some View {
         Button { recording ? stop() : start() } label: {
-            Text(recording ? "Pressione o atalho…" : (hotkey?.display ?? "Gravar atalho"))
+            Text(recording ? String(localized: "Press shortcut…") : (hotkey?.display ?? String(localized: "Record shortcut")))
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundStyle(hotkey == nil && !recording ? .secondary : .primary)
                 .frame(minWidth: 130)
@@ -355,7 +396,7 @@ struct ShortcutRecorder: View {
 
     private func start() {
         recording = true
-        HotKeyCenter.shared.unregisterAll() // senão o atalho atual dispara em vez de ser gravado
+        HotKeyCenter.shared.unregisterAll() // prevent the current shortcut from firing while recording it
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let code = Int(event.keyCode)
             if code == kVK_Escape { stop(); return nil }
@@ -381,47 +422,47 @@ extension Notification.Name {
     static let hotkeysNeedRegistration = Notification.Name("PrintouHotkeysNeedRegistration")
 }
 
-// MARK: - Acesso rápido
+// MARK: - Quick Access
 
 private struct QuickAccessPane: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
         Form {
-            Section("Aparência") {
-                OptionPicker(title: "Posição na tela", selection: $settings.qaPosition)
+            Section(String(localized: "Appearance")) {
+                OptionPicker(title: String(localized: "Screen position"), selection: $settings.qaPosition)
                 Toggle(isOn: $settings.qaFollowActiveScreen) {
-                    Text("Ir para a tela ativa")
-                    Text("A tela ativa é aquela onde está o cursor.")
+                    Text(String(localized: "Follow the active display"))
+                    Text(String(localized: "The active display is the one with the pointer."))
                 }
-                Slider(value: $settings.qaSize, in: 0.6...1.6, step: 0.2) { Text("Tamanho da miniatura") }
+                Slider(value: $settings.qaSize, in: 0.6...1.6, step: 0.2) { Text(String(localized: "Thumbnail size")) }
             }
-            Section("Comportamento") {
-                Toggle("Fechar sozinho", isOn: $settings.qaAutoClose)
-                OptionPicker(title: "Ação", selection: $settings.qaAutoCloseAction).disabled(!settings.qaAutoClose)
-                Picker("Intervalo", selection: $settings.qaAutoCloseInterval) {
-                    ForEach([5.0, 10, 15, 30, 60], id: \.self) { Text("\(Int($0)) segundos").tag($0) }
+            Section(String(localized: "Behavior")) {
+                Toggle(String(localized: "Close automatically"), isOn: $settings.qaAutoClose)
+                OptionPicker(title: String(localized: "Action"), selection: $settings.qaAutoCloseAction).disabled(!settings.qaAutoClose)
+                Picker(String(localized: "Interval"), selection: $settings.qaAutoCloseInterval) {
+                    ForEach([5.0, 10, 15, 30, 60], id: \.self) { Text(String(format: String(localized: "%@ seconds"), String(Int($0)))).tag($0) }
                 }
                 .disabled(!settings.qaAutoClose)
             }
             Section {
                 Toggle(isOn: $settings.qaCloseAfterDrag) {
-                    Text("Fechar depois de arrastar")
-                    Text("Segure ⌥ (option) para manter a miniatura depois de arrastar.")
+                    Text(String(localized: "Close after dragging"))
+                    Text(String(localized: "Hold ⌥ (Option) to keep the thumbnail after dragging."))
                 }
                 Picker(selection: $settings.qaSaveAsks) {
-                    Text("Salvar no local de exportação").tag(false)
-                    Text("Perguntar onde salvar").tag(true)
+                    Text(String(localized: "Save to export location")).tag(false)
+                    Text(String(localized: "Ask where to save")).tag(true)
                 } label: {
-                    Text("Botão Salvar")
-                    Text("Segure ⌥ (option) para usar a outra opção.")
+                    Text(String(localized: "Save Button"))
+                    Text(String(localized: "Hold ⌥ (Option) to use the other option."))
                 }
             }
         }
     }
 }
 
-// MARK: - Papel de parede
+// MARK: - Wallpaper
 
 private struct WallpaperPane: View {
     @ObservedObject var settings: Settings
@@ -429,13 +470,13 @@ private struct WallpaperPane: View {
     var body: some View {
         Form {
             Section {
-                OptionPicker(title: "Fundo", selection: $settings.windowBackground)
+                OptionPicker(title: String(localized: "Background"), selection: $settings.windowBackground)
                 if settings.windowBackground == .custom {
                     HStack {
-                        Text(settings.customWallpaperPath.isEmpty ? "Nenhuma imagem" : URL(fileURLWithPath: settings.customWallpaperPath).lastPathComponent)
+                        Text(settings.customWallpaperPath.isEmpty ? String(localized: "No image") : URL(fileURLWithPath: settings.customWallpaperPath).lastPathComponent)
                             .foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        Button("Escolher imagem…") {
+                        Button(String(localized: "Choose Image…")) {
                             let panel = NSOpenPanel()
                             panel.allowedContentTypes = [.image]
                             if panel.runModal() == .OK, let url = panel.url { settings.customWallpaperPath = url.path }
@@ -448,9 +489,9 @@ private struct WallpaperPane: View {
                         .frame(maxWidth: .infinity)
                 }
             } header: {
-                Text("Fundo das capturas de janela")
+                Text(String(localized: "Window Capture Background"))
             } footer: {
-                Note("Segure ⇧ (shift) ao capturar uma janela para sair com fundo transparente. Com \"Imagem personalizada\", a mesma imagem cobre os ícones da mesa quando essa opção está ligada em Geral.")
+                Note(String(localized: "Hold ⇧ (Shift) while capturing a window to get a transparent background. If you choose “Custom image” and enable hiding desktop icons in General, the same image covers those icons."))
             }
         }
     }
@@ -481,54 +522,54 @@ private struct BackgroundPreview: View {
     }
 }
 
-// MARK: - Capturas
+// MARK: - Screenshots
 
 private struct ScreenshotsPane: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
         Form {
-            Section("Saída") {
-                OptionPicker(title: "Formato do arquivo", selection: $settings.imageFormat)
-                Toggle("Converter para o perfil sRGB", isOn: $settings.convertToSRGB)
-                Toggle("Reduzir capturas Retina para 1x", isOn: $settings.scaleRetinaTo1x)
-                Toggle("Adicionar borda de 1 px", isOn: $settings.addBorder)
+            Section(String(localized: "Output")) {
+                OptionPicker(title: String(localized: "File format"), selection: $settings.imageFormat)
+                Toggle(String(localized: "Convert to sRGB"), isOn: $settings.convertToSRGB)
+                Toggle(String(localized: "Scale Retina screenshots to 1x"), isOn: $settings.scaleRetinaTo1x)
+                Toggle(String(localized: "Add a 1 px border"), isOn: $settings.addBorder)
                 Picker(selection: $settings.autoBackgroundPreset) {
-                    Text("Nenhum").tag("")
+                    Text(String(localized: "None")).tag("")
                     ForEach(settings.backgroundPresets) { Text($0.name).tag($0.name) }
                 } label: {
-                    Text("Fundo automático")
-                    Text("Aplica um preset da ferramenta de fundo a todas as capturas. Crie presets no editor (tecla B). Segure ⇧ ao capturar para não aplicar.")
+                    Text(String(localized: "Automatic background"))
+                    Text(String(localized: "Apply a background preset to every screenshot. Create presets in the editor with B. Hold ⇧ while capturing to skip the preset."))
                 }
             }
-            Section("Captura") {
+            Section(String(localized: "Screenshot")) {
                 Toggle(isOn: $settings.freezeScreen) {
-                    Text("Congelar a tela ao capturar")
-                    Text("Útil para pegar menus, estados de hover e conteúdo que muda enquanto você seleciona.")
+                    Text(String(localized: "Freeze screen during capture"))
+                    Text(String(localized: "Useful for menus, hover states, and content that changes while you select an area."))
                 }
-                Picker("Intervalo do timer", selection: $settings.selfTimerSeconds) {
-                    ForEach([3, 5, 10], id: \.self) { Text("\($0) segundos").tag($0) }
+                Picker(String(localized: "Timer delay"), selection: $settings.selfTimerSeconds) {
+                    ForEach([3, 5, 10], id: \.self) { Text(String(format: String(localized: "%@ seconds"), String($0))).tag($0) }
                 }
                 Toggle(isOn: $settings.showCursorOnScreenshots) {
-                    Text("Mostrar o cursor nas capturas")
-                    Text("Vale para tela inteira e timer.")
+                    Text(String(localized: "Show pointer in screenshots"))
+                    Text(String(localized: "Applies to full screen and timed captures."))
                 }
             }
-            Section("Capturas de janela") {
-                Toggle("Capturar a sombra da janela", isOn: $settings.windowShadow)
+            Section(String(localized: "Window Captures")) {
+                Toggle(String(localized: "Include window shadow"), isOn: $settings.windowShadow)
                 HStack {
-                    Text("Margem do fundo")
+                    Text(String(localized: "Background padding"))
                     Slider(value: $settings.windowPadding, in: 0...160, step: 8)
                     Text("\(Int(settings.windowPadding)) pt").monospacedDigit().frame(width: 50, alignment: .trailing)
                 }
                 .disabled(settings.windowBackground == .transparent)
-                Note("O fundo é escolhido em Papel de parede.")
+                Note(String(localized: "Choose the background in Wallpaper."))
             }
         }
     }
 }
 
-// MARK: - Gravação
+// MARK: - Recording
 
 private struct RecordingPane: View {
     @ObservedObject var settings: Settings
@@ -536,31 +577,31 @@ private struct RecordingPane: View {
 
     var body: some View {
         Form {
-            Section("Geral") {
-                Toggle("Mostrar opções antes de gravar (microfone, câmera…)", isOn: $settings.recShowPrepBar)
-                Toggle("Mostrar controles durante a gravação", isOn: $settings.recShowControls)
-                Toggle("Lembrar a última seleção", isOn: $settings.recRememberSelection)
-                Toggle("Mostrar o tempo na barra de menus", isOn: $settings.recTimeInMenuBar)
-                Toggle("Escurecer a tela fora da área", isOn: $settings.recDimScreen)
-                Toggle("Contagem regressiva (3 s)", isOn: $settings.recCountdown)
+            Section(String(localized: "General")) {
+                Toggle(String(localized: "Show options before recording (microphone, camera…)"), isOn: $settings.recShowPrepBar)
+                Toggle(String(localized: "Show controls while recording"), isOn: $settings.recShowControls)
+                Toggle(String(localized: "Remember last selection"), isOn: $settings.recRememberSelection)
+                Toggle(String(localized: "Show elapsed time in the menu bar"), isOn: $settings.recTimeInMenuBar)
+                Toggle(String(localized: "Dim the screen outside the recording area"), isOn: $settings.recDimScreen)
+                Toggle(String(localized: "Countdown (3 s)"), isOn: $settings.recCountdown)
             }
-            Section("Cursor") {
-                Toggle("Mostrar o cursor", isOn: $settings.recordShowCursor)
-                Toggle("Esconder o cursor parado", isOn: $settings.recHideCursorIdle).disabled(!settings.recordShowCursor)
+            Section(String(localized: "Cursor")) {
+                Toggle(String(localized: "Show cursor"), isOn: $settings.recordShowCursor)
+                Toggle(String(localized: "Hide idle cursor"), isOn: $settings.recHideCursorIdle).disabled(!settings.recordShowCursor)
                 Toggle(isOn: $settings.recHideCursorTyping) {
-                    Text("Esconder o cursor ao digitar")
-                    Text("Precisa da permissão Monitoramento de Entrada.")
+                    Text(String(localized: "Hide cursor while typing"))
+                    Text(String(localized: "Requires Input Monitoring permission."))
                 }
                 .disabled(!settings.recordShowCursor)
-                Toggle("Destacar cliques", isOn: $settings.showClicks)
+                Toggle(String(localized: "Highlight clicks"), isOn: $settings.showClicks)
             }
             Section {
-                OptionPicker(title: "Mostrar teclas", selection: $settings.keystrokeMode)
+                OptionPicker(title: String(localized: "Show keystrokes"), selection: $settings.keystrokeMode)
                 if settings.keystrokeMode != .off, !listenAccess {
                     HStack {
-                        Note("Precisa da permissão Monitoramento de Entrada.")
+                        Note(String(localized: "Requires Input Monitoring permission."))
                         Spacer()
-                        Button("Permitir…") {
+                        Button(String(localized: "Allow…")) {
                             CGRequestListenEventAccess()
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
                             listenAccess = KeyTap.hasPermission
@@ -568,114 +609,114 @@ private struct RecordingPane: View {
                     }
                 }
             } header: {
-                Text("Teclas")
+                Text(String(localized: "Keystrokes"))
             }
-            Section("Vídeo") {
-                Picker("Quadros por segundo", selection: $settings.recordFPS) {
-                    Text("30 fps").tag(30)
-                    Text("60 fps").tag(60)
+            Section(String(localized: "Video")) {
+                Picker(String(localized: "Frames per second"), selection: $settings.recordFPS) {
+                    Text(String(localized: "30 fps")).tag(30)
+                    Text(String(localized: "60 fps")).tag(60)
                 }
-                OptionPicker(title: "Resolução máxima", selection: $settings.recMaxResolution)
-                Toggle("Reduzir vídeos Retina para 1x", isOn: $settings.recScaleRetinaTo1x)
-                Toggle("Mostrar a câmera numa bolha", isOn: $settings.recordCamera)
-                Picker("Câmera", selection: $settings.recCameraID) {
-                    Text("Padrão do sistema").tag("")
+                OptionPicker(title: String(localized: "Maximum resolution"), selection: $settings.recMaxResolution)
+                Toggle(String(localized: "Scale Retina videos to 1x"), isOn: $settings.recScaleRetinaTo1x)
+                Toggle(String(localized: "Show camera in a bubble"), isOn: $settings.recordCamera)
+                Picker(String(localized: "Camera"), selection: $settings.recCameraID) {
+                    Text(String(localized: "System default")).tag("")
                     ForEach(CaptureDevices.cameras, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
                 }
                 .disabled(!settings.recordCamera)
             }
-            Section("Áudio") {
-                Toggle("Gravar áudio do sistema", isOn: $settings.recordSystemAudio)
-                Toggle("Gravar microfone", isOn: $settings.recordMicrophone)
-                Picker("Microfone", selection: $settings.recMicrophoneID) {
-                    Text("Padrão do sistema").tag("")
+            Section(String(localized: "Audio")) {
+                Toggle(String(localized: "Record system audio"), isOn: $settings.recordSystemAudio)
+                Toggle(String(localized: "Record microphone"), isOn: $settings.recordMicrophone)
+                Picker(String(localized: "Microphone"), selection: $settings.recMicrophoneID) {
+                    Text(String(localized: "System default")).tag("")
                     ForEach(CaptureDevices.microphones, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
                 }
                 .disabled(!settings.recordMicrophone)
-                Toggle("Áudio em mono", isOn: $settings.recMono)
+                Toggle(String(localized: "Mono audio"), isOn: $settings.recMono)
             }
-            Section("GIF") {
-                Picker("Quadros por segundo", selection: $settings.gifFPS) {
+            Section(String(localized: "GIF")) {
+                Picker(String(localized: "Frames per second"), selection: $settings.gifFPS) {
                     ForEach([10, 15, 20, 25, 30], id: \.self) { Text("\($0) fps").tag($0) }
                 }
-                Picker("Largura", selection: $settings.gifWidth) {
-                    ForEach([480, 640, 800, 1024, 1280], id: \.self) { Text("\($0) px\($0 == 800 ? " (padrão)" : "")").tag($0) }
+                Picker(String(localized: "Width"), selection: $settings.gifWidth) {
+                    ForEach([480, 640, 800, 1024, 1280], id: \.self) { Text($0 == 800 ? String(localized: "800 px (default)") : "\($0) px").tag($0) }
                 }
             }
         }
     }
 }
 
-// MARK: - Anotar
+// MARK: - Annotation
 
 private struct AnnotatePane: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
         Form {
-            Section("Ferramentas") {
+            Section(String(localized: "Tools")) {
                 Toggle(isOn: $settings.inverseArrow) {
-                    Text("Inverter a direção da seta")
-                    Text("Segure ⌥ (option) ao desenhar para inverter.")
+                    Text(String(localized: "Reverse arrow direction"))
+                    Text(String(localized: "Hold ⌥ (Option) while drawing to reverse."))
                 }
-                Toggle("Suavizar o desenho à mão", isOn: $settings.smoothDrawing)
-                Toggle("Sombra nos objetos", isOn: $settings.objectShadow)
+                Toggle(String(localized: "Smooth freehand drawing"), isOn: $settings.smoothDrawing)
+                Toggle(String(localized: "Add shadows to objects"), isOn: $settings.objectShadow)
                 Toggle(isOn: $settings.autoExpandCanvas) {
-                    Text("Expandir a tela automaticamente")
-                    Text("Se você desenhar ou mover algo para fora, a imagem cresce para caber.")
+                    Text(String(localized: "Expand canvas automatically"))
+                    Text(String(localized: "The canvas expands to fit anything you draw or move beyond its edges."))
                 }
             }
-            Section("Janela") {
-                Toggle("Sempre na frente", isOn: $settings.editorAlwaysOnTop)
-                Toggle("Mostrar ícone no Dock", isOn: $settings.showDockIcon)
+            Section(String(localized: "Window")) {
+                Toggle(String(localized: "Always on top"), isOn: $settings.editorAlwaysOnTop)
+                Toggle(String(localized: "Show Dock icon"), isOn: $settings.showDockIcon)
             }
         }
     }
 }
 
-// MARK: - Avançado
+// MARK: - Advanced
 
 private struct AdvancedPane: View {
     @ObservedObject var settings: Settings
 
     var body: some View {
         Form {
-            Section("Nome do arquivo") {
-                Toggle("Perguntar o nome a cada captura", isOn: $settings.askForName)
-                TextField("Padrão do nome", text: $settings.fileNamePattern)
-                Note("Use {data}, {hora} e {app}. Exemplo agora: \(Output.baseName(pattern: settings.fileNamePattern))")
+            Section(String(localized: "File Name")) {
+                Toggle(String(localized: "Ask for a name after each capture"), isOn: $settings.askForName)
+                TextField(String(localized: "Name pattern"), text: $settings.fileNamePattern)
+                Note(String(format: String(localized: "Use {date}, {time}, and {app}. Example: %@"), Output.baseName(pattern: settings.fileNamePattern)))
                 Toggle(isOn: $settings.retinaSuffix) {
-                    Text("Adicionar \"@2x\" às capturas Retina")
-                    Text("Ajuda outros apps a mostrar a imagem no tamanho certo.")
+                    Text(String(localized: "Append “@2x” to Retina screenshots"))
+                    Text(String(localized: "Helps other apps display the image at the right size."))
                 }
             }
-            Section("Área de transferência") {
-                OptionPicker(title: "Copiar", selection: $settings.clipboardMode)
+            Section(String(localized: "Clipboard")) {
+                OptionPicker(title: String(localized: "Copy"), selection: $settings.clipboardMode)
             }
-            Section("Histórico") {
-                Picker("Guardar arquivos temporários por", selection: $settings.historyDays) {
-                    ForEach([1, 3, 7, 30], id: \.self) { Text("\($0) dia\($0 == 1 ? "" : "s")").tag($0) }
+            Section(String(localized: "History")) {
+                Picker(String(localized: "Keep temporary files for"), selection: $settings.historyDays) {
+                    ForEach([1, 3, 7, 30], id: \.self) { Text($0 == 1 ? String(localized: "1 day") : String(format: String(localized: "%lld days"), $0)).tag($0) }
                 }
-                Button("Limpar lista de recentes") { History.clear() }
+                Button(String(localized: "Clear Recent Items")) { History.clear() }
             }
-            Section("Reconhecimento de texto") {
-                OptionPicker(title: "Idioma", selection: $settings.ocrLanguage)
-                Toggle("Manter quebras de linha", isOn: $settings.ocrKeepLineBreaks)
+            Section(String(localized: "Text Recognition")) {
+                OptionPicker(title: String(localized: "Language"), selection: $settings.ocrLanguage)
+                Toggle(String(localized: "Keep line breaks"), isOn: $settings.ocrKeepLineBreaks)
             }
-            Section("Tudo em um") {
-                Toggle("Lembrar a última seleção", isOn: $settings.allInOneRemember)
+            Section(String(localized: "All-in-One")) {
+                Toggle(String(localized: "Remember last selection"), isOn: $settings.allInOneRemember)
             }
-            Section("Imagens fixadas") {
-                Toggle("Cantos arredondados", isOn: $settings.pinRounded)
-                Toggle("Sombra", isOn: $settings.pinShadow)
-                Toggle("Borda", isOn: $settings.pinBorder)
+            Section(String(localized: "Pinned Images")) {
+                Toggle(String(localized: "Rounded corners"), isOn: $settings.pinRounded)
+                Toggle(String(localized: "Shadow"), isOn: $settings.pinShadow)
+                Toggle(String(localized: "Border"), isOn: $settings.pinBorder)
             }
             Section {
-                Toggle("Permitir a API por URL (printou://)", isOn: $settings.urlSchemeAPI)
+                Toggle(String(localized: "Enable the URL API (printou://)"), isOn: $settings.urlSchemeAPI)
             } header: {
-                Text("API")
+                Text(String(localized: "API"))
             } footer: {
-                Note("Com isso ligado, outros apps e atalhos podem abrir, por exemplo, printou://captureArea ou printou://recordScreen. Os nomes são os das ações em Atalhos.")
+                Note(String(localized: "Other apps and shortcuts can open URLs like printou://captureArea or printou://recordScreen. Use the action names in Shortcuts."))
             }
         }
     }
@@ -685,10 +726,10 @@ private struct AboutPane: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128)
-            Text("Printou").font(.largeTitle.bold())
-            Text("Versão \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
+            Text(String(localized: "Printou")).font(.largeTitle.bold())
+            Text(String(format: String(localized: "Version %@"), Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
                 .foregroundStyle(.secondary)
-            Text("App pessoal de captura e gravação de tela.").foregroundStyle(.secondary)
+            Text(String(localized: "Screen capture and recording for Mac.")).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

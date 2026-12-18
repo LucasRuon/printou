@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Executa o instalador real com downloads e comandos do macOS isolados.
+# Run the installer with stubbed downloads and macOS commands.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 here=$PWD
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 failures=0
-check() { # check <rótulo> <comando...>
+check() { # check <label> <command...>
     local label=$1
     shift
     if "$@" >/dev/null 2>&1; then echo "✅ release: $label"; else echo "❌ release: $label"; failures=$((failures + 1)); fi
@@ -51,10 +51,8 @@ cat > "$stubs/codesign" <<'STUB'
 [ "$1" = --verify ] && exit 0
 [ "$1" = -d ] && [ "$2" = -r- ] || exit 1
 target=${@: -1}
-# Com sudo, o STAGE (<destino>/.printou.*) é do root e o usuário não o lê.
 case "$target" in */.printou.*) echo "$target: Permission denied" >&2; exit 1 ;; esac
-requirement=$(cat "$target/Contents/requisito.txt")
-# Formato real: o ad-hoc sai como requisito implícito, com "# " na frente.
+requirement=$(cat "$target/Contents/requirement.txt")
 case "$requirement" in cdhash*) printf '# designated => %s\n' "$requirement" ;; *) printf 'designated => %s\n' "$requirement" ;; esac
 STUB
 cat > "$stubs/tccutil" <<'STUB'
@@ -80,7 +78,7 @@ unset PRINTOU_VERSION
 export PATH="$stubs:$PATH"
 export FAKE_DMG="$root/fake.dmg"
 printf 'fake disk image\n' > "$FAKE_DMG"
-notice='▸ A assinatura do Printou mudou: o macOS vai pedir as permissões de novo, uma última vez.'
+notice='▸ Printou’s signature changed. macOS will ask for permissions again one last time.'
 cert='identifier "app.printou.Printou" and certificate leaf = H"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"'
 bundle() {
     local app=$1 version=$2 requirement=$3
@@ -94,7 +92,7 @@ bundle() {
 PLIST
     printf '#!/bin/bash\n# executable for version %s\nexit 0\n' "$version" > "$app/Contents/MacOS/Printou"
     chmod +x "$app/Contents/MacOS/Printou"
-    printf '%s\n' "$requirement" > "$app/Contents/requisito.txt"
+    printf '%s\n' "$requirement" > "$app/Contents/requirement.txt"
 }
 case_number=0
 run_case() {
@@ -128,7 +126,7 @@ kept() {
     installed && [ ! -s "$TCC_LOG" ] && ! grep -qF "$notice" "$case_root/output"
 }
 failed_reset() {
-    reset_before_open && grep -qF 'Ajustes › Privacidade e Segurança' "$case_root/output"
+    reset_before_open && grep -qF 'System Settings › Privacy & Security' "$case_root/output"
 }
 up_to_date() {
     [ "$status" = 0 ] && [ ! -s "$TCC_LOG" ] &&
@@ -141,22 +139,22 @@ isolated() {
     [ "$(command -v hdiutil)" = "$stubs/hdiutil" ]
 }
 run_case 1.2.3 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' 1.2.4 0
-check "instalador limpa as permissões quando o cdhash vira certificado" reset_before_open
+check "installer resets permissions when a certificate replaces a cdhash" reset_before_open
 run_case 1.2.3 'identifier "app.printou.Printou" and certificate leaf = H"cccccccccccccccccccccccccccccccccccccccc"' 1.2.4 0
-check "instalador limpa as permissões quando o certificado muda" reset_before_open
+check "installer resets permissions when the certificate changes" reset_before_open
 run_case 1.2.4 "$cert" 1.2.5 0
-check "instalador mantém as permissões com o mesmo certificado" kept
+check "installer keeps permissions for the same certificate" kept
 run_case '' '' 1.2.4 0
-check "primeira instalação não mexe nas permissões" kept
+check "first install leaves permissions untouched" kept
 run_case 1.2.3 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' 1.2.4 1
-check "falha do tccutil não derruba a instalação" failed_reset
+check "installation succeeds even if tccutil fails" failed_reset
 run_case 1.2.4 "$cert" 1.2.4 0
-check "versão já atualizada não mexe nas permissões" up_to_date
+check "up-to-date version leaves permissions untouched" up_to_date
 run_case 1.2.5 "$cert" 1.2.4 0
-check "versão instalada mais nova que a publicada não mexe nas permissões" up_to_date
+check "a newer installed version leaves permissions untouched" up_to_date
 run_case 1.2.4 "$cert" 1.2.5 0
-check "instalador lê o requisito novo sem ler o STAGE do root" kept
+check "installer reads the new requirement without access to root staging" kept
 PRINTOU_VERSION=1.2.3 run_case 1.2.3 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' 1.2.3 0 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
-check "reinstalar a mesma versão ad-hoc não mexe nas permissões" kept
-check "testes do instalador usam dublê do tccutil e nenhuma rede" isolated
+check "reinstalling the same ad hoc build leaves permissions untouched" kept
+check "installer tests stub tccutil and avoid network access" isolated
 [ "$failures" = 0 ]

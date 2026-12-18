@@ -14,7 +14,7 @@ enum CaptureDevices {
     }
 }
 
-/// Estado da gravação: barra de opções, início, pausa (em trechos), borda, teclas, cliques, câmera, fim.
+/// Manage recording setup, segments, overlays, camera and finalization.
 @MainActor
 final class RecordingController: ObservableObject {
     static let shared = RecordingController()
@@ -26,7 +26,7 @@ final class RecordingController: ObservableObject {
     @Published private(set) var asGIF = false
     var onStateChange: (() -> Void)?
 
-    // Sessão atual
+    // Current session
     private var recorder: ScreenRecorder?
     private var segments: [URL] = []
     private var options = ScreenRecorder.Options()
@@ -43,7 +43,7 @@ final class RecordingController: ObservableObject {
     private var diskWarned = false
     private var tickCount = 0
 
-    // Janelas
+    // Windows
     private var border: AreaBorderWindow?
     private var panel: NSPanel?
     private var inputOverlay: InputOverlayWindow?
@@ -67,9 +67,9 @@ final class RecordingController: ObservableObject {
         }
     }
 
-    // MARK: Barra antes de gravar
+    // MARK: Recording setup
 
-    /// Depois de escolher a área: mostra as opções (microfone, áudio, câmera…) e espera ↩ ou ⌥↩.
+    /// Show microphone, audio and camera options after selection and wait for ↩ or ⌥↩.
     func prepare(screen: NSScreen, rect: CGRect?) {
         let gif = nextIsGIF
         nextIsGIF = false
@@ -110,7 +110,7 @@ final class RecordingController: ObservableObject {
         }
     }
 
-    // MARK: Início
+    // MARK: Start
 
     func start(screen: NSScreen, rect: CGRect?, content: SCShareableContent? = nil, asGIF: Bool? = nil) async {
         guard !isRecording else { return }
@@ -124,12 +124,12 @@ final class RecordingController: ObservableObject {
                                          maxHeight: s.recMaxResolution.maxHeight, scaleTo1x: s.recScaleRetinaTo1x,
                                          mono: s.recMono)
         if let free = DiskSpace.available(), free < DiskSpace.minimumToStart {
-            HUD.error("Pouco espaço em disco (\(DiskSpace.text(free)) livres). Libere espaço para gravar.")
+            HUD.error(String(format: String(localized: "Low disk space (%@ free). Free up space to record."), DiskSpace.text(free)))
             return
         }
         if options.microphone, !(await AVCaptureDevice.requestAccess(for: .audio)) {
             options.microphone = false
-            HUD.error("Sem acesso ao microfone: gravando sem ele")
+            HUD.error(String(localized: "Microphone access denied. Recording without it."))
         }
 
         let area = rect ?? CGRect(origin: .zero, size: screen.frame.size)
@@ -139,12 +139,12 @@ final class RecordingController: ObservableObject {
         recordedCocoaRect = cocoa
         scale = screen.backingScaleFactor
 
-        // Janelas que entram na gravação.
+        // Windows included in the recording.
         if s.showClicks || s.keystrokeMode != .off {
             let overlay = InputOverlayWindow(screen: screen, area: area)
             overlay.orderFrontRegardless()
             if !overlay.startListening(clicks: s.showClicks, keys: s.keystrokeMode) {
-                HUD.error("Para mostrar as teclas, ative o Printou em Ajustes › Privacidade › Monitoramento de Entrada")
+                HUD.error(String(localized: "To show keystrokes, enable Printou in Settings › Privacy › Input Monitoring"))
             }
             inputOverlay = overlay
         }
@@ -172,7 +172,7 @@ final class RecordingController: ObservableObject {
             closeOverlays()
             manifest?.remove()
             manifest = nil
-            HUD.error("Não consegui iniciar a gravação: \(error.localizedDescription)")
+            HUD.error(String(format: String(localized: "Couldn’t start recording: %@"), error.localizedDescription))
             return
         }
         isRecording = true
@@ -201,25 +201,25 @@ final class RecordingController: ObservableObject {
         elapsed = accumulated + (isPaused ? 0 : Date().timeIntervalSince(segmentStart))
         onStateChange?()
         tickCount += 1
-        if tickCount % 10 == 0 { checkDisk() } // a cada ~5 s
+        if tickCount % 10 == 0 { checkDisk() } // roughly every five seconds
     }
 
-    /// Avisa quando o disco está acabando e encerra antes de perder a gravação.
+    /// Warn when space runs low and stop before losing the recording.
     private func checkDisk() {
         guard isRecording, !isPaused, !stopping, let free = DiskSpace.available() else { return }
         if free < DiskSpace.critical {
-            HUD.error("Disco quase cheio (\(DiskSpace.text(free)) livres): gravação encerrada e salva")
+            HUD.error(String(format: String(localized: "Disk almost full (%@ free). Recording stopped and saved."), DiskSpace.text(free)))
             stop()
         } else if free < DiskSpace.warning, !diskWarned {
             diskWarned = true
-            HUD.error("Pouco espaço em disco: \(DiskSpace.text(free)) livres")
+            HUD.error(String(format: String(localized: "Low disk space: %@ free"), DiskSpace.text(free)))
         }
     }
 
-    /// Começa um trecho novo (início, depois de pausar ou ao reiniciar).
+    /// Start a new segment on start, resume or restart.
     private func beginSegment() async throws {
         guard let screen = recordedScreen else { return }
-        let url = Output.uniqueURL(in: Output.tempFolder, name: Output.baseName() + " trecho", ext: "mp4")
+        let url = Output.uniqueURL(in: Output.tempFolder, name: Output.baseName() + String(localized: " segment"), ext: "mp4")
         let recorder = ScreenRecorder(outputURL: url)
         let (fresh, included) = try await includedWindows()
         guard let display = ScreenCapture.display(for: screen, in: fresh) else { throw CaptureError.displayNotFound }
@@ -231,16 +231,16 @@ final class RecordingController: ObservableObject {
         segmentStart = Date()
     }
 
-    /// Conteúdo atualizado e as janelas do Printou que devem aparecer no vídeo.
+    /// Refresh the content and the Printou windows to include in the video.
     private func includedWindows() async throws -> (SCShareableContent, [SCWindow]) {
-        try await Task.sleep(for: .milliseconds(150)) // dá tempo de o servidor de janelas registrar as janelas novas
+        try await Task.sleep(for: .milliseconds(150)) // allow the window server to register new windows
         let content = try await ScreenCapture.content()
         var ids = Set([inputOverlay?.windowNumber, camera?.windowNumber].compactMap { $0 }.map { CGWindowID($0) })
         ids.formUnion(ScreenCapture.includedWindowIDs)
         return (content, content.windows.filter { ids.contains($0.windowID) })
     }
 
-    // MARK: Pausar, reiniciar, câmera
+    // MARK: Pause, restart and camera
 
     func togglePause() {
         guard isRecording, !stopping else { return }
@@ -251,7 +251,7 @@ final class RecordingController: ObservableObject {
                     isPaused = false
                     studio?.resume()
                 } catch {
-                    HUD.error("Não consegui retomar: \(error.localizedDescription)")
+                    HUD.error(String(format: String(localized: "Couldn’t resume: %@"), error.localizedDescription))
                 }
             } else {
                 accumulated += Date().timeIntervalSince(segmentStart)
@@ -277,9 +277,9 @@ final class RecordingController: ObservableObject {
             do {
                 try await beginSegment()
                 isPaused = false
-                HUD.show("Gravação reiniciada", symbol: "arrow.counterclockwise")
+                HUD.show(String(localized: "Recording restarted"), symbol: "arrow.counterclockwise")
             } catch {
-                HUD.error("Não consegui reiniciar: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t restart: %@"), error.localizedDescription))
             }
             tick()
         }
@@ -287,12 +287,12 @@ final class RecordingController: ObservableObject {
 
     private func openCamera() async {
         guard await CameraWindow.requestAccess() else {
-            HUD.error("Sem acesso à câmera: ative o Printou em Ajustes › Privacidade › Câmera")
+            HUD.error(String(localized: "Camera access denied. Enable Printou in Settings › Privacy › Camera"))
             return
         }
         let id = Settings.shared.recCameraID
         guard let cam = CameraWindow(near: recordedCocoaRect, deviceID: id.isEmpty ? nil : id) else {
-            HUD.error("Nenhuma câmera encontrada")
+            HUD.error(String(localized: "No camera found"))
             return
         }
         cam.orderFrontRegardless()
@@ -315,7 +315,7 @@ final class RecordingController: ObservableObject {
         }
     }
 
-    // MARK: Fim
+    // MARK: Completion
 
     private func closeOverlays() {
         cursorHider = nil
@@ -355,35 +355,35 @@ final class RecordingController: ObservableObject {
             closeOverlays()
             let parts = segments.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !parts.isEmpty else {
-                HUD.error("A gravação falhou: nenhum arquivo foi gerado")
+                HUD.error(String(localized: "Recording failed. No file was created."))
                 return
             }
             var final = parts[0]
             if parts.count > 1 {
                 let dest = Output.uniqueURL(in: Output.tempFolder, name: Output.baseName(), ext: "mp4")
                 do {
-                    HUD.show("Juntando os trechos…", symbol: "hourglass")
+                    HUD.show(String(localized: "Joining segments…"), symbol: "hourglass")
                     try await VideoExporter.concatenate(parts, to: dest)
                     parts.forEach { try? FileManager.default.removeItem(at: $0) }
                     final = dest
                 } catch {
-                    HUD.error("Não consegui juntar os trechos: \(error.localizedDescription)")
+                    HUD.error(String(format: String(localized: "Couldn’t join segments: %@"), error.localizedDescription))
                 }
             } else {
-                // Tira o " trecho" do nome.
+                // Remove the temporary segment suffix.
                 let clean = Output.uniqueURL(in: Output.tempFolder,
-                                             name: final.deletingPathExtension().lastPathComponent.replacingOccurrences(of: " trecho", with: ""),
+                                             name: final.deletingPathExtension().lastPathComponent.replacingOccurrences(of: String(localized: " segment"), with: ""),
                                              ext: "mp4")
                 if (try? FileManager.default.moveItem(at: final, to: clean)) != nil { final = clean }
             }
-            events?.save(for: final) // base do zoom automático no editor de vídeo
+            events?.save(for: final) // input for automatic zoom in the video editor
             await CaptureCoordinator.shared.deliverVideo(final, scale: scale, asGIF: asGIF)
         }
     }
 
     func streamDidStopUnexpectedly(_ error: Error) {
         guard isRecording, !stopping, !isPaused else { return }
-        HUD.error("A gravação parou: \(error.localizedDescription)")
+        HUD.error(String(format: String(localized: "Recording stopped: %@"), error.localizedDescription))
         stop()
     }
 
@@ -396,9 +396,9 @@ final class RecordingController: ObservableObject {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     HStack(spacing: 8) {
-                        if controller.asGIF { Text("GIF").font(.system(size: 11, weight: .bold)) }
+                        if controller.asGIF { Text(String(localized: "GIF")).font(.system(size: 11, weight: .bold)) }
                         Circle().fill(controller.isPaused ? .orange : .red).frame(width: 10, height: 10)
-                        Text(controller.isPaused ? "Pausado · \(controller.elapsedText)" : controller.elapsedText)
+                        Text(controller.isPaused ? String(format: String(localized: "Paused · %@"), controller.elapsedText) : controller.elapsedText)
                             .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     }
                     .padding(.horizontal, 16).frame(height: 36)
@@ -408,19 +408,19 @@ final class RecordingController: ObservableObject {
                         Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
                     }
                     .glassButton()
-                    .help(controller.isPaused ? "Retomar" : "Pausar")
+                    .help(controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"))
 
                     Button { controller.restart() } label: { Image(systemName: "arrow.counterclockwise") }
                         .glassButton()
-                        .help("Reiniciar a gravação")
+                        .help(String(localized: "Restart recording"))
 
                     Button { controller.toggleCamera() } label: {
                         Image(systemName: controller.cameraOn ? "video.fill" : "video.slash")
                     }
                     .glassButton()
-                    .help(controller.cameraOn ? "Desligar câmera" : "Ligar câmera")
+                    .help(controller.cameraOn ? String(localized: "Turn Camera Off") : String(localized: "Turn Camera On"))
 
-                    Button { controller.stop() } label: { Label("Parar", systemImage: "stop.fill") }
+                    Button { controller.stop() } label: { Label(String(localized: "Stop"), systemImage: "stop.fill") }
                         .buttonStyle(.glassProminent)
                         .tint(.red)
                 }
@@ -429,7 +429,7 @@ final class RecordingController: ObservableObject {
         }
     }
 
-    /// Opções antes de gravar (como no CleanShot): ↩ grava vídeo, ⌥↩ grava GIF, Esc cancela.
+    /// Recording options. Press ↩ for video, ⌥↩ for GIF or Esc to cancel.
     private struct PrepBar: View {
         @ObservedObject var settings: Settings
         let preferGIF: Bool
@@ -437,8 +437,8 @@ final class RecordingController: ObservableObject {
         let cancel: () -> Void
 
         private var micName: String {
-            guard settings.recordMicrophone else { return "Sem microfone" }
-            return CaptureDevices.microphones.first { $0.uniqueID == settings.recMicrophoneID }?.localizedName ?? "Microfone padrão"
+            guard settings.recordMicrophone else { return String(localized: "No microphone") }
+            return CaptureDevices.microphones.first { $0.uniqueID == settings.recMicrophoneID }?.localizedName ?? String(localized: "Default microphone")
         }
 
         var body: some View {
@@ -446,9 +446,9 @@ final class RecordingController: ObservableObject {
                 HStack(spacing: 10) {
                     HStack(spacing: 4) {
                         Menu {
-                            Button("Sem microfone") { settings.recordMicrophone = false }
+                            Button(String(localized: "No microphone")) { settings.recordMicrophone = false }
                             Divider()
-                            Button("Microfone padrão do sistema") { settings.recordMicrophone = true; settings.recMicrophoneID = "" }
+                            Button(String(localized: "System default microphone")) { settings.recordMicrophone = true; settings.recMicrophoneID = "" }
                             ForEach(CaptureDevices.microphones, id: \.uniqueID) { d in
                                 Button(d.localizedName) { settings.recordMicrophone = true; settings.recMicrophoneID = d.uniqueID }
                             }
@@ -456,12 +456,12 @@ final class RecordingController: ObservableObject {
                             Label(micName, systemImage: settings.recordMicrophone ? "mic.fill" : "mic.slash")
                         }
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-                        .help("Microfone")
+                        .help(String(localized: "Microphone"))
 
-                        toggle("speaker.wave.2.fill", "speaker.slash", $settings.recordSystemAudio, "Áudio do sistema")
+                        toggle("speaker.wave.2.fill", "speaker.slash", $settings.recordSystemAudio, String(localized: "System audio"))
 
                         Menu {
-                            Button("Sem câmera") { settings.recordCamera = false }
+                            Button(String(localized: "No camera")) { settings.recordCamera = false }
                             Divider()
                             ForEach(CaptureDevices.cameras, id: \.uniqueID) { d in
                                 Button(d.localizedName) { settings.recordCamera = true; settings.recCameraID = d.uniqueID }
@@ -470,9 +470,9 @@ final class RecordingController: ObservableObject {
                             Image(systemName: settings.recordCamera ? "video.fill" : "video.slash")
                         }
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-                        .help("Câmera")
+                        .help(String(localized: "Camera"))
 
-                        toggle("cursorarrow.click.2", "cursorarrow", $settings.showClicks, "Destacar cliques")
+                        toggle("cursorarrow.click.2", "cursorarrow", $settings.showClicks, String(localized: "Highlight clicks"))
                         Button {
                             settings.keystrokeMode = settings.keystrokeMode == .off ? .shortcuts : .off
                         } label: {
@@ -481,22 +481,22 @@ final class RecordingController: ObservableObject {
                                 .frame(width: 30, height: 30).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("Mostrar teclas")
+                        .help(String(localized: "Show keystrokes"))
                     }
                     .padding(.horizontal, 12).frame(height: 40)
                     .glassEffect(.regular, in: .capsule)
 
-                    Button { start(false) } label: { Label("Gravar vídeo", systemImage: "record.circle") }
+                    Button { start(false) } label: { Label(String(localized: "Record Video"), systemImage: "record.circle") }
                         .buttonStyle(.glassProminent).tint(.red)
                         .keyboardShortcut(preferGIF ? KeyboardShortcut(.return, modifiers: .option) : .defaultAction)
-                    Button { start(true) } label: { Text("GIF") }
+                    Button { start(true) } label: { Text(String(localized: "GIF")) }
                         .glassButton()
                         .keyboardShortcut(preferGIF ? .defaultAction : KeyboardShortcut(.return, modifiers: .option))
                         .help(preferGIF ? "↩" : "⌥↩")
                     Button(action: cancel) { Image(systemName: "xmark") }
                         .glassButton()
                         .keyboardShortcut(.cancelAction)
-                        .help("Cancelar (Esc)")
+                        .help(String(localized: "Cancel (Esc)"))
                 }
                 .controlSize(.large)
             }
@@ -514,7 +514,7 @@ final class RecordingController: ObservableObject {
     }
 }
 
-/// Esconde o cursor da gravação quando ele está parado e/ou enquanto você digita.
+/// Hide the recorded pointer while idle or typing.
 @MainActor
 final class CursorHider {
     private let idle: Bool

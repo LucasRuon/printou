@@ -1,176 +1,184 @@
+[Português](README.pt-BR.md) · [Website](https://lucasruon.github.io/printou/?lang=en) · [Download](https://github.com/LucasRuon/printou/releases/latest)
+
 <div align="center">
 
-<img src="docs/imagens/icone.png" width="128" alt="Ícone do Printou">
+<img src="docs/imagens/icone.png" width="128" alt="Printou icon">
 
 # Printou
 
-**Capture, grave e anote a tela do Mac com um atalho.**
+**Capture, record and annotate your Mac screen with one shortcut.**
 
-Um app de captura de tela e gravação para macOS, de código aberto, feito em Swift e SwiftUI.<br>
-Fica na barra de menus, sem dependências externas.
+An open-source screenshot and screen recording app for macOS, built with Swift and SwiftUI.<br>
+It lives in the menu bar and has no external dependencies.
 
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
-![Versão 1.2.4](https://img.shields.io/badge/vers%C3%A3o-1.2.4-blue)
-![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![Version 1.3.0](https://img.shields.io/badge/version-1.3.0-blue)
+![MIT license](https://img.shields.io/badge/license-MIT-green)
 
 </div>
 
 <br>
 
-<img src="docs/imagens/destaque.jpg" alt="O editor do Printou sobre a tela, com setas, contadores, texto e desfoque aplicados a uma captura">
+<img src="docs/imagens/en/destaque.jpg" alt="Printou’s image editor with an arrow, numbered callouts and a highlighted chart on a screenshot">
 
-> **Estado do projeto:** uso pessoal em evolução (versão 1.0). Funciona e tem autoteste, mas ainda não foi exercitado por muita gente. Veja as [limitações](#limitações) e o [roadmap](docs/ROADMAP.md).
+> **Project status** — Printou is a personal project under active development. It has automated tests and a small user base. See [limitations](#limitations) and the [roadmap](docs/ROADMAP.md).
 
-## Recursos
+## Features
 
-**Captura**
-- Área (com tela congelada), tela inteira, janela (com fundo, margem e sombra), área anterior, captura com timer
-- **Captura com rolagem** vertical e horizontal, com prévia ao vivo da imagem montada
-- **OCR** (texto e QR code) em vários idiomas, com detecção de links
-- Ocultar os ícones da mesa, papel de parede personalizado
-- Atalhos opcionais no lugar de ⇧⌘3, ⇧⌘4 e ⇧⌘5 do macOS
+**Capture**
+- Capture an area on a frozen screen, the full screen, a window with a background, padding and shadow, or the previous area. Set a timer for delayed captures.
+- Take vertical and horizontal **scrolling screenshots** with a live preview of the stitched image.
+- Copy text with multilingual **OCR**, read QR codes and detect links.
+- Hide desktop icons and use a custom wallpaper.
+- Optionally take over the macOS ⇧⌘3, ⇧⌘4 and ⇧⌘5 shortcuts.
 
-**Gravação**
-- Vídeo (MP4) e GIF, de uma área ou da tela inteira
-- Áudio do sistema, microfone e câmera (à escolha), cliques e teclas na tela, cursor opcional
-- Barra de opções antes de gravar, contagem regressiva, pausar/retomar e reiniciar
-- **Studio**: zoom automático seguindo o cursor e os cliques
-- Aviso de disco cheio e recuperação de gravação interrompida
+**Recording**
+- Record a selected area or the entire screen as MP4 video or a GIF.
+- Choose system audio, microphone, camera and cursor visibility. Show clicks and keystrokes.
+- Set options before recording, start a countdown, pause, resume or restart.
+- Let **Studio** zoom automatically to follow the pointer and clicks.
+- Get low disk space warnings and recover interrupted recordings.
 
-**Editor de imagem**
-- Seta, linha, retângulo, elipse, caneta, marca-texto, texto, contador, pixelar, desfocar, destaque, cortar e redimensionar
-- Fundos e degradês, minhas cores, duplicar objetos, imprimir
-- Várias imagens na mesma tela (⌘I adiciona um arquivo, ⇧⌘I uma nova captura) e a tela de desenho cresce sozinha quando algo passa da borda
-- Projeto editável (`.printou`): a imagem original e as anotações, para continuar depois
+**Image editor**
+- Annotate with arrows, lines, rectangles, ellipses, pen, highlighter, text, counters and spotlights. Pixelate, blur, crop and resize.
+- Apply backgrounds and gradients, save colors, duplicate objects and print.
+- Combine images on a canvas that expands as you draw past the edges. Press ⌘I to add a file or ⇧⌘I to add a new screenshot.
+- Save the original image and annotations together as an editable `.printou` project.
 
-**Editor de vídeo**
+**Video editor**
 
-<img src="docs/imagens/editor-video.jpg" width="720" align="right" alt="O editor de vídeo, com a faixa de cortes e a faixa de zoom do Studio">
+<img src="docs/imagens/en/editor-video.jpg" width="720" align="right" alt="Video editor with cuts and Studio zoom tracks">
 
-- Cortar início e fim, **dividir e remover trechos no meio** (S divide, ⌫ remove), resolução, sem áudio
-- Exportar MP4, GIF ou o quadro atual como imagem; zoom do Studio acompanha os cortes
+- Trim the beginning and end or **split and remove sections in the middle**. Press S to split or ⌫ to remove a segment. Change the resolution or mute audio.
+- Export MP4, GIF or the current frame as an image. Studio zooms follow your cuts.
 
 <br clear="all">
 
-**Resto**
-- Tela de boas-vindas na primeira abertura, com o passo a passo da permissão e dos atalhos
-- Acesso rápido (miniaturas flutuantes) com Quick Look, histórico de capturas com busca
-- Imagens fixadas na tela (opacidade, cantos, sombra, travar para os cliques atravessarem)
-- API por URL: `printou://captureArea`, `printou://recordScreen` etc. (ligue em Ajustes › Avançado)
+**More features**
+- The interface supports English and Brazilian Portuguese. Printou follows your Mac’s language. To override it, choose **Settings › General › Language** and relaunch. Default filenames follow the language while custom patterns stay intact.
+- The welcome screen walks you through permissions and shortcuts.
+- Preview floating thumbnails with Quick Look in Quick Access and search capture history.
+- Pin images on screen, adjust opacity, corners and shadow, or lock them to let clicks pass through.
+- Enable the URL API in **Settings › Advanced** to run actions such as `printou://captureArea` and `printou://recordScreen`.
 
-## Instalação e atualização
+## Installation and updates
 
-Requisitos: **macOS 26 (Tahoe) ou mais novo** e **Apple Silicon (arm64)**.
+Requires **macOS 26 (Tahoe) or later** and **Apple Silicon (arm64)**.
 
-### Pelo Terminal (recomendado)
+### Terminal (recommended)
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash
 ```
 
-Use o mesmo comando para instalar ou atualizar. O script procura o Printou em `/Applications` e depois em `~/Applications`.
+Use the same command to install or update. The script looks for Printou in `/Applications`, then in `~/Applications`.
 
-- **Primeira instalação:** baixa a última versão e instala em `/Applications`.
-- **Versão anterior:** confere o SHA-256 e a assinatura da nova cópia antes de substituir a antiga na mesma pasta.
-- **Versão igual ou mais recente:** mantém a instalação válida, sem baixar o DMG nem fechar o app.
+- **First install** — Downloads the latest release to `/Applications`.
+- **Older installation** — Checks the new copy’s SHA-256 and signature before replacing the old copy in the same folder.
+- **Same or newer version** — Keeps the valid installation without downloading the DMG or quitting the app.
 
-A partir da 1.2.4, toda release é assinada com o mesmo certificado, então as permissões do macOS (Gravação de Tela, Áudio do Sistema, Microfone, Câmera, Monitoramento de Entrada e Acessibilidade) persistem entre versões. Só na primeira atualização para uma versão com esse certificado o instalador limpa as permissões antigas do Printou (`tccutil reset All app.printou.Printou`) e o macOS pede cada uma uma última vez.
+Since 1.2.4, Printou releases use the same signing certificate. macOS permissions persist across updates for Screen Recording, System Audio, Microphone, Camera, Input Monitoring and Accessibility. When you first update from a version with a different signature, the installer clears Printou’s old permissions with `tccutil reset All app.printou.Printou`. macOS asks for each permission one last time as you use the corresponding feature.
 
-Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.3 bash`.
+To install a specific version, reinstall or downgrade, replace `| bash` with `| PRINTOU_VERSION=1.3.0 bash`.
 
-### Pelo DMG
+### DMG
 
-1. Baixe o `Printou-<versão>.dmg` na página de [Releases](../../releases).
-2. Abra o DMG e arraste o Printou para **Aplicativos**.
+1. Download `Printou-<version>.dmg` from [Releases](../../releases).
+2. Open the DMG and drag Printou to **Applications**. The included `Read Me - Leia-me.txt` has instructions in English and Portuguese.
 
-<img src="docs/imagens/instalacao.png" width="560" alt="A janela de instalação do DMG: o ícone do Printou, uma seta e a pasta Aplicativos">
+<img src="docs/imagens/en/instalacao.png" width="560" alt="DMG window showing Printou, Applications and the first-launch guide">
 
-3. O app **não é notarizado pela Apple** (o projeto não tem conta de desenvolvedor paga), então um DMG baixado pelo navegador é bloqueado ("O item Printou não foi aberto"). Para liberar:
-   - no Terminal: `xattr -dr com.apple.quarantine /Applications/Printou.app`; ou
-   - abra **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Printou e clique em **Abrir Mesmo Assim**.
+3. The project has no paid developer account, so Apple **hasn’t notarized the app**. If macOS blocks the first launch after a browser download, verify the source and choose one of these options.
+   - In Terminal, run `xattr -dr com.apple.quarantine /Applications/Printou.app`.
+   - Open **System Settings › Privacy & Security**, scroll to the message about Printou and click **Open Anyway**.
 
-### Depois de instalar
+### After installation
 
-1. Na primeira abertura aparece a tela de **boas-vindas**, que leva à permissão de Gravação de Tela, mostra os atalhos e deixa escolher abrir ao iniciar o Mac e a pasta onde salvar (dá para rever depois em *Boas-vindas…* no menu da barra).
-2. Dê as permissões quando o macOS pedir: **Gravação de Tela** (obrigatória), **Microfone** e **Câmera** (só se usar), **Monitoramento de Entrada** (só para mostrar as teclas na gravação).
+1. The **Welcome** screen helps you grant Screen Recording access, learn the shortcuts, set up launch at login and choose a save folder. Open it again from **Welcome…** in the menu bar.
+2. Allow **Screen Recording** when macOS asks. **Microphone** and **Camera** access are optional. **Input Monitoring** is only needed to show keystrokes while recording.
 
-Confira a integridade com o arquivo `.sha256` publicado junto: `shasum -a 256 -c Printou-<versão>.dmg.sha256`.
+Verify the download with the accompanying `.sha256` file by running `shasum -a 256 -c Printou-<version>.dmg.sha256`.
 
-Se preferir não confiar num binário pronto, compile você mesmo (abaixo).
+You can also [build from source](#build).
 
-## Atalhos padrão
+## Default shortcuts
 
-<img src="docs/imagens/ajustes.png" width="420" align="right" alt="Janela de ajustes do Printou">
+<img src="docs/imagens/en/ajustes.png" width="420" align="right" alt="Printou Settings window">
 
-| Atalho | Ação |
+| Shortcut | Action |
 |---|---|
-| ⌃⇧2 | Tudo em um |
-| ⌃⇧3 | Tela inteira |
-| ⌃⇧4 | Área |
-| ⌃⇧5 | Janela |
-| ⌃⇧6 | Área anterior |
+| ⌃⇧2 | All-in-One |
+| ⌃⇧3 | Full screen |
+| ⌃⇧4 | Area |
+| ⌃⇧5 | Window |
+| ⌃⇧6 | Previous area |
 | ⌃⇧7 | OCR |
-| ⌃⇧8 | Captura com rolagem |
-| ⌃⇧9 | Gravar tela / parar |
+| ⌃⇧8 | Scrolling capture |
+| ⌃⇧9 | Start or stop recording |
 
-Todos mudam em **Ajustes › Atalhos**, e há dezenas de outras ações (gravar GIF, fixar, anotar, timer…) que você pode associar a uma tecla.
+Customize these in **Settings › Shortcuts**. You can assign dozens of other actions, including recording a GIF, pinning, annotating and taking a timed capture.
 
 <br clear="all">
 
-## Compilar
+## Build
 
 ```bash
 git clone https://github.com/LucasRuon/printou.git
 cd printou
-./scripts/make-signing-cert.sh  # uma vez: cria o certificado "Printou" no Keychain (cópia da chave em ~/Documents/Printou-assinatura)
-./scripts/build.sh            # gera build/Printou.app (assina com o certificado "Printou")
-./scripts/build.sh --install  # também copia para /Applications e abre
-./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (com a janela de instalação)
+./scripts/make-signing-cert.sh  # Once per keychain, create your local "Printou" certificate
+./scripts/build.sh              # Create and sign build/Printou.app
+./scripts/build.sh --install    # Also copy it to /Applications and open it
+./scripts/make-dmg.sh           # Create build/Printou-<version>.dmg with an installer window
 ```
 
-Precisa do Xcode 26 (Swift 6.2). O `make-dmg.sh` usa o Finder para montar a janela de instalação, então precisa de uma sessão gráfica aberta (e abre a janela por alguns segundos); o fundo vem de `scripts/dmg/` e pode ser redesenhado com `scripts/dmg/make-background.py` (Pillow). O `build.sh` assina com o certificado autoassinado "Printou" quando ele está no Keychain; crie-o uma vez com `scripts/make-signing-cert.sh <pasta>` (a pasta recebe o `printou-assinatura.p12`, a cópia de segurança da chave, que fica fora do repositório). Com ele, as permissões do macOS persistem entre builds, e a release usa o mesmo certificado. Sem ele, o `build.sh` cai no certificado "Apple Development" ou, se não houver nenhum, em assinatura ad-hoc, e avisa que as permissões não vão persistir: o macOS pede as permissões de novo a cada build.
+Requires Xcode 26 (Swift 6.2). Run `make-dmg.sh` from a graphical session. It briefly opens Finder to lay out the installer window. To change the background in `scripts/dmg/`, run `scripts/dmg/make-background.py` with Pillow installed.
 
-### Testes
+The build script prefers a self-signed certificate named "Printou" in your Keychain. Run `scripts/make-signing-cert.sh <folder>` once to create one. The script saves `printou-assinatura.p12` and `printou-assinatura-senha.txt` in the folder you specify, which defaults to `~/Documents/Printou-assinatura`. Back up both files securely outside the repository.
 
-O autoteste roda sem interface e sem permissão de gravação de tela (costura de rolagem, OCR, exportação de vídeo e GIF, zoom do Studio, cortes, recuperação de gravação, ajustes):
+Keep using the same certificate so permissions persist between local builds. A certificate you create has its own key, so switching between local and official builds can prompt you to grant permissions again. Without the "Printou" certificate, `build.sh` warns you and falls back to Apple Development, Developer ID Application or ad-hoc signing.
+
+### Tests
+
+The self-test runs without opening windows or requesting Screen Recording access. It covers scrolling screenshots, OCR, video and GIF export, Studio zoom, cuts, recording recovery and settings.
 
 ```bash
 swift build
 .build/debug/Printou --selftest /tmp/printou-selftest
 ```
 
-O teste com interface abre janelas e captura a tela por cerca de 2 minutos: precisa de uma sessão gráfica e da permissão de Gravação de Tela no terminal. A cópia com outro nome separa os ajustes dele dos do app. `--so <trecho>` roda só os testes com esse nome:
+The UI test opens windows and captures the screen for about two minutes. Run it from a graphical session with Screen Recording access granted to your terminal. Renaming the executable keeps the test settings separate from your app settings. Use `--so <substring>` to filter tests by name.
 
 ```bash
 cp -f .build/debug/Printou .build/debug/PrintouTeste
 .build/debug/PrintouTeste --selftest-ui /tmp/printou-selftest-ui
 ```
 
-## Limitações
+To test the website locally, install Playwright and PyYAML in a Python environment, run `python3 -m playwright install chromium`, then `python3 Tests/site-tests.py`. It stages the images in a temporary folder just as the Pages workflow does. Run `python3 Tests/docs-tests.py` and `bash Tests/docs-tests.sh` to check both READMEs.
 
-- Não notarizado (veja acima) e só para Apple Silicon. O certificado é autoassinado, então o Gatekeeper não o reconhece; o instalador por curl tira a quarentena.
-- As permissões do macOS persistem entre versões assinadas com o mesmo certificado. A primeira atualização para a versão com o certificado novo (1.2.4) pede cada permissão uma última vez.
-- Se o app travar no meio de uma gravação, só os trechos já finalizados (antes de uma pausa) são recuperáveis; o trecho em andamento costuma ser perdido.
-- A qualidade da captura com rolagem depende da página (cabeçalhos fixos e conteúdo que carrega ao rolar podem atrapalhar).
-- Interface em português do Brasil.
+## Limitations
 
-## Contribuindo
+- Printou runs on Apple Silicon only. Apple hasn’t notarized the app, and Gatekeeper doesn’t recognize its self-signed certificate. The Terminal installer removes the quarantine flag.
+- macOS permissions persist across versions signed with the same certificate. The first update to the certificate introduced in 1.2.4 prompts you to grant permissions one last time.
+- If the app crashes while recording, only finalized segments (before a pause) can be recovered. The current segment is usually lost.
+- Fixed headers and content that loads during scrolling can affect scrolling screenshots.
 
-Issues e PRs são bem-vindos. Antes de abrir um PR, rode o autoteste. O que falta está no [roadmap](docs/ROADMAP.md).
+## Contributing
+
+Please write issues, commits, and pull requests in English. Write interface strings in English and include their translations in `Resources/pt-BR.lproj/Localizable.strings` in the same commit. Run the self-test and `bash Tests/strings-check.sh` before opening a PR. See the [roadmap](docs/ROADMAP.md) for planned work.
 
 ### Releases
 
-As releases saem sozinhas no merge. O `.github/workflows/release.yml` roda o autoteste e gera o `.dmg` em todo PR, e falha quando o PR muda o que vai no `.dmg` (`Sources/`, `Resources/`, `Package.swift`, scripts de build, DMG e `install.sh`) mantendo uma versão que já tem release. Nesse caso, suba `CFBundleShortVersionString` e `CFBundleVersion` em `Resources/Info.plist`, ou ponha o label `no-release` se o conteúdo do `.dmg` não muda.
+Merging a change triggers the release workflow. On each PR, `.github/workflows/release.yml` runs the self-test and builds a DMG. If the PR changes the app or installer (`Sources/`, `Resources/`, `Package.swift`, build scripts, DMG or `install.sh`) and the version already has a release, the check fails. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, or apply the `no-release` label if the DMG contents are unchanged.
 
-Quando um merge na `main` traz uma versão sem release, o workflow gera o `.dmg` e publica a release com o `.dmg`, o `.sha256` e o `install.sh`. As notas saem da seção `## Notas da release` de cada PR mesclado desde a última versão; PR sem essa seção fica de fora.
+When a merge to `main` brings an unreleased version, the workflow publishes the DMG, its `.sha256` file and `install.sh`. Release notes come from the `## Release notes` section of PRs merged since the last release. PRs without that section are omitted.
 
 ```markdown
-## Notas da release
-- **Captura de janela:** agora inclui a sombra.
+## Release notes
+- Window captures now include the window shadow.
 ```
 
-## Licença e avisos
+## License and notices
 
-[MIT](LICENSE). O Printou é um projeto independente, inspirado em apps de captura de tela do macOS, e não tem relação com nenhum deles. Todo o código, ícone e textos são originais deste projeto. Marcas citadas pertencem aos seus donos.
+[MIT](LICENSE). Printou is an independent project inspired by macOS screen capture apps and is unaffiliated with them. The code, icon and copy are original to this project. All trademarks belong to their respective owners.

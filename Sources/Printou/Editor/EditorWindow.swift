@@ -10,7 +10,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     let doc: EditorDocument
     let item: CaptureItem
     private let canvas: CanvasView
-    /// Quando aberto de um `.printou`, "Salvar" grava o projeto (continua editável).
+    /// Save preserves editable projects opened from .printou files.
     var projectURL: URL?
 
     static func open(item: CaptureItem) {
@@ -36,13 +36,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 controller.window?.makeKeyAndOrderFront(nil)
                 History.add(fileURL)
             } catch {
-                HUD.error("Não consegui abrir o projeto: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t open the project: %@"), error.localizedDescription))
             }
             return
         }
         guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            HUD.error("Não consegui abrir \(fileURL.lastPathComponent)")
+            HUD.error(String(format: String(localized: "Couldn’t open %@"), fileURL.lastPathComponent))
             return
         }
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
@@ -96,7 +96,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let bottomBar = NSHostingView(rootView: EditorBottomBar(doc: doc, actions: actions))
         topBar.sizingOptions = [.intrinsicContentSize]
         bottomBar.sizingOptions = [.intrinsicContentSize]
-        topBar.safeAreaRegions = [] // fica na linha dos botões da janela
+        topBar.safeAreaRegions = [] // align with window controls
         bottomBar.safeAreaRegions = []
         let container = NSView()
         for v in [canvas, topBar, bottomBar] as [NSView] {
@@ -108,7 +108,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             canvas.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             canvas.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            // Na mesma linha dos botões da janela, como no CleanShot.
+            // Align with the window controls.
             topBar.topAnchor.constraint(equalTo: container.topAnchor, constant: 2),
             topBar.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 76),
             topBar.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
@@ -124,12 +124,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // MARK: Ações
+    // MARK: Actions
 
     private func rendered() -> CGImage? {
-        window?.makeFirstResponder(canvas) // confirma o texto em edição
+        window?.makeFirstResponder(canvas) // commit pending text
         guard let image = doc.render() else {
-            HUD.error("Não consegui gerar a imagem.")
+            HUD.error(String(localized: "Couldn’t render the image."))
             return nil
         }
         return image
@@ -138,7 +138,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     func copyImage() {
         guard let image = rendered() else { return }
         Output.copyToPasteboard(image, scale: doc.pixelScale)
-        HUD.show("Copiado")
+        HUD.show(String(localized: "Copied"))
     }
 
     @discardableResult
@@ -151,7 +151,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 doc.markSaved()
                 return true
             } catch {
-                HUD.error("Não consegui salvar o projeto: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t save the project: %@"), error.localizedDescription))
                 return false
             }
         }
@@ -168,14 +168,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             window?.title = item.fileURL.lastPathComponent
             return true
         } catch {
-            HUD.error("Não consegui salvar: \(error.localizedDescription)")
+            HUD.error(String(format: String(localized: "Couldn’t save: %@"), error.localizedDescription))
             return false
         }
     }
 
     @objc func saveDocument(_ sender: Any?) {
         guard let image = rendered(), save(image: image) else { return }
-        HUD.show("Salvo em \(item.fileURL.deletingLastPathComponent().lastPathComponent)")
+        HUD.show(String(format: String(localized: "Saved to %@"), item.fileURL.deletingLastPathComponent().lastPathComponent))
     }
 
     @objc func saveDocumentAs(_ sender: Any?) {
@@ -185,7 +185,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.allowsOtherFileTypes = false
         panel.nameFieldStringValue = item.fileURL.deletingPathExtension().lastPathComponent
         panel.directoryURL = Settings.shared.saveFolder
-        panel.message = "Escolha \"Projeto do Printou\" no formato para continuar editando as anotações depois."
+        panel.message = String(localized: "Choose “Printou Project” as the format to keep your annotations editable.")
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
             if url.pathExtension.lowercased() == "printou" {
@@ -195,7 +195,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                     self.projectURL = url
                     self.doc.markSaved()
                     History.add(url)
-                    HUD.show("Projeto salvo: dá para editar depois")
+                    HUD.show(String(localized: "Project saved. You can edit it later."))
                 } catch {
                     HUD.error(error.localizedDescription)
                 }
@@ -215,7 +215,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Gera um arquivo temporário com a imagem editada (para arrastar ou compartilhar).
+    /// Create a temporary file of the edited image for dragging or sharing.
     func exportTempFile() -> URL? {
         guard let image = rendered() else { return nil }
         let name = item.fileURL.deletingPathExtension().lastPathComponent
@@ -241,7 +241,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         NSPrintOperation(view: view, printInfo: info).runModal(for: window!, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
-    /// ⌘I: adiciona uma imagem de arquivo ao lado da atual.
+    /// ⌘I adds an image file beside the current image.
     @objc func addImageFromFile(_ sender: Any?) {
         guard let window else { return }
         let panel = NSOpenPanel()
@@ -255,7 +255,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// ⇧⌘I: faz uma captura nova e coloca nesta mesma tela.
+    /// ⇧⌘I adds a fresh screenshot to this canvas.
     @objc func addNewScreenshot(_ sender: Any?) {
         window?.orderOut(nil)
         CaptureCoordinator.shared.captureArea(imageHandler: { [weak self] image, scale in
@@ -271,19 +271,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         PinWindow.show(image: image, scale: doc.pixelScale, fileURL: nil)
     }
 
-    /// Salva, copia e fecha.
+    /// Save, copy and close.
     func done() {
         guard let image = rendered(), save(image: image) else { return }
         Output.copyToPasteboard(image, scale: doc.pixelScale)
-        HUD.show("Salvo e copiado")
+        HUD.show(String(localized: "Saved and copied"))
         window?.close()
         if Settings.shared.showQuickAccess { QuickAccess.shared.show(item) }
     }
 
-    // MARK: Janela
+    // MARK: Window
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.makeFirstResponder(canvas) // confirma o texto em edição antes de decidir
+        sender.makeFirstResponder(canvas) // commit pending text before checking for changes
         let dirty = doc.isDirty
         EditorLog.close(window: sender, asked: dirty)
         guard dirty else { return true }
@@ -291,14 +291,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         return false
     }
 
-    /// A pergunta fica presa a esta janela: não some atrás de outras nem bloqueia o resto do app.
+    /// Attach the prompt to this window so it stays visible and only blocks this editor.
     private func askToSave(on window: NSWindow) {
         let alert = NSAlert()
-        alert.messageText = "Salvar as alterações?"
-        alert.informativeText = "Se você fechar sem salvar, as anotações serão perdidas."
-        alert.addButton(withTitle: "Salvar")
-        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}" // o AppKit só liga o Esc a "Cancel"
-        alert.addButton(withTitle: "Descartar")
+        alert.messageText = String(localized: "Save changes?")
+        alert.informativeText = String(localized: "Your annotations will be lost if you close without saving.")
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}" // AppKit automatically assigns Esc only to “Cancel”
+        alert.addButton(withTitle: String(localized: "Discard"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self else { return }
             switch response {
@@ -329,7 +329,7 @@ struct EditorActions {
     let fit: () -> Void
 }
 
-/// Barra de ferramentas de vidro na linha da barra de título (como no CleanShot).
+/// Glass toolbar aligned with the title bar.
 struct EditorTopBar: View {
     @ObservedObject var doc: EditorDocument
     let actions: EditorActions
@@ -345,7 +345,7 @@ struct EditorTopBar: View {
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                // Cortar e fundo
+                // Crop and background
                 HStack(spacing: 2) {
                     toolButton(.crop)
                     Button { showResize.toggle() } label: {
@@ -357,7 +357,7 @@ struct EditorTopBar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Redimensionar")
+                    .help(String(localized: "Resize"))
                     .popover(isPresented: $showResize, arrowEdge: .bottom) { ResizePopover(doc: doc) }
                     Button { showBackground.toggle() } label: {
                         Image(systemName: "square.on.square.dashed")
@@ -368,7 +368,7 @@ struct EditorTopBar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Fundo (B)")
+                    .help(String(localized: "Background (B)"))
                     .popover(isPresented: $showBackground, arrowEdge: .bottom) { BackgroundPopover(doc: doc) }
                 }
                 .padding(3)
@@ -376,7 +376,7 @@ struct EditorTopBar: View {
 
                 Spacer(minLength: 0)
 
-                // Ferramentas
+                // Tools
                 HStack(spacing: 1) {
                     ForEach(mainTools) { toolButton($0) }
                     Divider().frame(height: 18).padding(.horizontal, 3)
@@ -387,20 +387,20 @@ struct EditorTopBar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Cor e espessura (= e - mudam o tamanho)")
+                    .help(String(localized: "Color and thickness (= and - change size)"))
                     .popover(isPresented: $showStyle, arrowEdge: .bottom) { stylePopover }
                     Button(action: doc.undo) { Image(systemName: "arrow.uturn.backward").frame(width: 28, height: 30) }
-                        .buttonStyle(.plain).disabled(!doc.canUndo).help("Desfazer (⌘Z)")
+                        .buttonStyle(.plain).disabled(!doc.canUndo).help(String(localized: "Undo (⌘Z)"))
                     Button(action: doc.redo) { Image(systemName: "arrow.uturn.forward").frame(width: 28, height: 30) }
-                        .buttonStyle(.plain).disabled(!doc.canRedo).help("Refazer (⇧⌘Z)")
+                        .buttonStyle(.plain).disabled(!doc.canRedo).help(String(localized: "Redo (⇧⌘Z)"))
                 }
                 .padding(3)
                 .glassEffect(.regular, in: .capsule)
 
                 Spacer(minLength: 0)
 
-                Button("Salvar como…", action: actions.saveAs).glassButton()
-                Button("Concluir", action: actions.done).glassButton(prominent: true).help("Salvar, copiar e fechar")
+                Button(String(localized: "Save As…"), action: actions.saveAs).glassButton()
+                Button(String(localized: "Done"), action: actions.done).glassButton(prominent: true).help(String(localized: "Save, Copy and Close"))
             }
         }
         .padding(.vertical, 6)
@@ -435,13 +435,13 @@ struct EditorTopBar: View {
                 ColorPicker("", selection: $doc.color, supportsOpacity: false).labelsHidden()
             }
             HStack(spacing: 8) {
-                Text("Minhas cores").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(String(localized: "My Colors")).font(.system(size: 12)).foregroundStyle(.secondary)
                 ForEach(settings.myColors, id: \.self) { hex in
                     if let c = NSColor(hex: hex) {
                         Circle().fill(Color(nsColor: c)).frame(width: 20, height: 20)
                             .overlay(Circle().strokeBorder(.white.opacity(0.3), lineWidth: 1))
                             .onTapGesture { doc.color = c.cgColor }
-                            .contextMenu { Button("Remover") { settings.myColors.removeAll { $0 == hex } } }
+                            .contextMenu { Button(String(localized: "Remove")) { settings.myColors.removeAll { $0 == hex } } }
                     }
                 }
                 Button {
@@ -449,15 +449,15 @@ struct EditorTopBar: View {
                     if !settings.myColors.contains(hex) { settings.myColors.append(hex) }
                 } label: { Image(systemName: "plus.circle") }
                 .buttonStyle(.plain)
-                .help("Guardar a cor atual")
+                .help(String(localized: "Save Current Color"))
             }
             HStack {
-                Text("Espessura").font(.system(size: 12))
+                Text(String(localized: "Thickness")).font(.system(size: 12))
                 Slider(value: $doc.lineWidth, in: 1...16, step: 1)
                 Text("\(Int(doc.lineWidth))").font(.system(size: 12).monospacedDigit()).frame(width: 22)
             }
             if doc.tool == .counter {
-                Stepper("Contador começa em \(doc.counterStart)", value: $doc.counterStart, in: 0...999)
+                Stepper(String(format: String(localized: "Start counting at %@"), String(doc.counterStart)), value: $doc.counterStart, in: 0...999)
                     .font(.system(size: 12))
             }
         }
@@ -472,7 +472,7 @@ struct EditorTopBar: View {
     }
 }
 
-/// Opções da ferramenta de fundo.
+/// Background tool options.
 private struct BackgroundPopover: View {
     @ObservedObject var doc: EditorDocument
 
@@ -487,37 +487,37 @@ private struct BackgroundPopover: View {
 
     var body: some View {
         Form {
-            Toggle("Fundo", isOn: enabled)
+            Toggle(String(localized: "Background"), isOn: enabled)
             Group {
-                Picker("Estilo", selection: bind(\.style)) {
+                Picker(String(localized: "Style"), selection: bind(\.style)) {
                     ForEach(WindowBackground.allCases.filter { $0 != .transparent }) { Text($0.title).tag($0) }
                 }
-                Slider(value: bind(\.padding), in: 8...160, step: 4) { Text("Margem") }
-                Slider(value: bind(\.cornerRadius), in: 0...40, step: 2) { Text("Cantos") }
-                Toggle("Sombra", isOn: bind(\.shadow))
+                Slider(value: bind(\.padding), in: 8...160, step: 4) { Text(String(localized: "Padding")) }
+                Slider(value: bind(\.cornerRadius), in: 0...40, step: 2) { Text(String(localized: "Corners")) }
+                Toggle(String(localized: "Shadow"), isOn: bind(\.shadow))
             }
             .disabled(doc.background == nil)
-            Section("Presets") {
+            Section(String(localized: "Presets")) {
                 ForEach(settings.backgroundPresets) { preset in
                     HStack {
                         Button(preset.name) { doc.background = EditorBackground(preset) }.buttonStyle(.plain)
                         Spacer()
                         if settings.autoBackgroundPreset == preset.name {
-                            Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.accentColor).help("Aplicado a todas as capturas")
+                            Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.accentColor).help(String(localized: "Applied to all captures"))
                         }
                         Menu {
-                            Button(settings.autoBackgroundPreset == preset.name ? "Parar de aplicar em todas" : "Aplicar em todas as capturas") {
+                            Button(settings.autoBackgroundPreset == preset.name ? String(localized: "Stop applying to all captures") : String(localized: "Apply to all captures")) {
                                 settings.autoBackgroundPreset = settings.autoBackgroundPreset == preset.name ? "" : preset.name
                             }
                             if let bg = doc.background {
-                                Button("Atualizar com o fundo atual") {
+                                Button(String(localized: "Update with current background")) {
                                     if let i = settings.backgroundPresets.firstIndex(of: preset) {
                                         settings.backgroundPresets[i] = bg.preset(named: preset.name)
                                     }
                                 }
                             }
                             Divider()
-                            Button("Apagar", role: .destructive) {
+                            Button(String(localized: "Delete"), role: .destructive) {
                                 settings.backgroundPresets.removeAll { $0 == preset }
                                 if settings.autoBackgroundPreset == preset.name { settings.autoBackgroundPreset = "" }
                             }
@@ -525,7 +525,7 @@ private struct BackgroundPopover: View {
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
                     }
                 }
-                Button("Salvar o fundo atual como preset…", action: savePreset).disabled(doc.background == nil)
+                Button(String(localized: "Save current background as preset…"), action: savePreset).disabled(doc.background == nil)
             }
         }
         .formStyle(.grouped)
@@ -537,12 +537,12 @@ private struct BackgroundPopover: View {
     private func savePreset() {
         guard let bg = doc.background else { return }
         let alert = NSAlert()
-        alert.messageText = "Nome do preset"
-        let field = NSTextField(string: "Meu fundo \(settings.backgroundPresets.count + 1)")
+        alert.messageText = String(localized: "Preset Name")
+        let field = NSTextField(string: String(format: String(localized: "My Background %@"), String(settings.backgroundPresets.count + 1)))
         field.frame = CGRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = field
-        alert.addButton(withTitle: "Salvar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
@@ -551,7 +551,7 @@ private struct BackgroundPopover: View {
     }
 }
 
-/// Redimensionar a imagem final (pixels ou %, mantendo a proporção).
+/// Resize the exported image in pixels or percent, optionally preserving the aspect ratio.
 private struct ResizePopover: View {
     @ObservedObject var doc: EditorDocument
     @State private var percent = false
@@ -563,29 +563,29 @@ private struct ResizePopover: View {
 
     var body: some View {
         Form {
-            Picker("Unidade", selection: $percent) {
-                Text("Pixels").tag(false)
-                Text("Porcentagem").tag(true)
+            Picker(String(localized: "Unit"), selection: $percent) {
+                Text(String(localized: "Pixels")).tag(false)
+                Text(String(localized: "Percentage")).tag(true)
             }
             .pickerStyle(.segmented)
-            TextField("Largura", value: $width, format: .number.precision(.fractionLength(0)))
+            TextField(String(localized: "Width"), value: $width, format: .number.precision(.fractionLength(0)))
                 .onChange(of: width) { _, w in
                     guard keepRatio else { return }
                     let h = percent ? w : (w * natural.height / max(1, natural.width)).rounded()
                     if abs(h - height) > 0.5 { height = h }
                 }
-            TextField("Altura", value: $height, format: .number.precision(.fractionLength(0)))
+            TextField(String(localized: "Height"), value: $height, format: .number.precision(.fractionLength(0)))
                 .onChange(of: height) { _, h in
                     guard keepRatio else { return }
                     let w = percent ? h : (h * natural.width / max(1, natural.height)).rounded()
                     if abs(w - width) > 0.5 { width = w }
                 }
-            Toggle("Manter proporção", isOn: $keepRatio)
-            Text("Original: \(Int(natural.width)) × \(Int(natural.height)) px").font(.caption).foregroundStyle(.secondary)
+            Toggle(String(localized: "Keep aspect ratio"), isOn: $keepRatio)
+            Text(String(format: String(localized: "Original: %@ × %@ px"), String(Int(natural.width)), String(Int(natural.height)))).font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button("Tamanho original") { doc.outputSize = nil; load() }
+                Button(String(localized: "Original Size")) { doc.outputSize = nil; load() }
                 Spacer()
-                Button("Aplicar") {
+                Button(String(localized: "Apply")) {
                     let size = percent
                         ? CGSize(width: natural.width * width / 100, height: natural.height * height / 100)
                         : CGSize(width: width, height: height)
@@ -612,7 +612,7 @@ private struct ResizePopover: View {
     }
 }
 
-/// Barra de baixo: zoom, "Arraste-me" e ações.
+/// Bottom bar with zoom, drag handle and actions.
 struct EditorBottomBar: View {
     @ObservedObject var doc: EditorDocument
     let actions: EditorActions
@@ -621,13 +621,13 @@ struct EditorBottomBar: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 Menu {
-                    Button("Ajustar à janela", action: actions.fit)
+                    Button(String(localized: "Fit to Window"), action: actions.fit)
                     Divider()
                     ForEach([0.5, 1, 2, 4], id: \.self) { z in
                         Button("\(Int(z * 100))%") { doc.zoom = z }
                     }
                 } label: {
-                    Text(doc.zoom.map { "\(Int(($0 * 100).rounded()))%" } ?? "Ajustar")
+                    Text(doc.zoom.map { "\(Int(($0 * 100).rounded()))%" } ?? String(localized: "Fit"))
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .frame(width: 64)
                 }
@@ -636,10 +636,10 @@ struct EditorBottomBar: View {
                 .fixedSize()
 
                 if doc.isCropped {
-                    Button("Desfazer corte", systemImage: "crop", action: doc.resetCrop).glassButton()
+                    Button(String(localized: "Undo Crop"), systemImage: "crop", action: doc.resetCrop).glassButton()
                 }
                 if let size = doc.outputSize {
-                    Text("Saída: \(Int(size.width)) × \(Int(size.height)) px")
+                    Text(String(format: String(localized: "Output: %@ × %@ px"), String(Int(size.width)), String(Int(size.height))))
                         .font(.system(size: 11).monospacedDigit())
                         .padding(.horizontal, 10).frame(height: 28)
                         .glassEffect(.regular, in: .capsule)
@@ -650,15 +650,15 @@ struct EditorBottomBar: View {
                 FileDragHandle(provider: actions.exportFile)
                     .frame(width: 150, height: 32)
                     .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Arraste para outro app")
+                    .help(String(localized: "Drag to another app"))
 
                 Spacer(minLength: 0)
 
                 HStack(spacing: 2) {
-                    ShareButton(provider: actions.exportFile).frame(width: 32, height: 30).help("Compartilhar")
-                    iconButton("pin", "Fixar na tela", actions.pin)
-                    iconButton("doc.on.doc", "Copiar (⌘C)", actions.copy)
-                    iconButton("square.and.arrow.down", "Salvar (⌘S)", actions.save)
+                    ShareButton(provider: actions.exportFile).frame(width: 32, height: 30).help(String(localized: "Share"))
+                    iconButton("pin", String(localized: "Pin to Screen"), actions.pin)
+                    iconButton("doc.on.doc", String(localized: "Copy (⌘C)"), actions.copy)
+                    iconButton("square.and.arrow.down", String(localized: "Save (⌘S)"), actions.save)
                 }
                 .padding(3)
                 .glassEffect(.regular, in: .capsule)
@@ -676,7 +676,7 @@ struct EditorBottomBar: View {
     }
 }
 
-/// Alça "Arraste-me": arrasta a imagem editada como arquivo.
+/// Drag the edited image as a file.
 private struct FileDragHandle: NSViewRepresentable {
     let provider: () -> URL?
 
@@ -685,7 +685,7 @@ private struct FileDragHandle: NSViewRepresentable {
 
     final class HandleView: NSView, NSDraggingSource {
         var provider: () -> URL?
-        private let label = NSTextField(labelWithString: "≡  Arraste-me  ≡")
+        private let label = NSTextField(labelWithString: String(localized: "≡  Drag Me  ≡"))
 
         init(provider: @escaping () -> URL?) {
             self.provider = provider
@@ -715,12 +715,12 @@ private struct FileDragHandle: NSViewRepresentable {
     }
 }
 
-/// Botão que abre o menu de compartilhar do macOS.
+/// Open the macOS sharing menu.
 private struct ShareButton: NSViewRepresentable {
     let provider: () -> URL?
 
     func makeNSView(context: Context) -> NSButton {
-        let b = NSButton(image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Compartilhar")!,
+        let b = NSButton(image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: String(localized: "Share"))!,
                          target: context.coordinator, action: #selector(Coordinator.share(_:)))
         b.isBordered = false
         return b

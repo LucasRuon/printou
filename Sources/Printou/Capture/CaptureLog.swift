@@ -1,42 +1,42 @@
 import Foundation
 import os
 
-/// Registro da captura no log do macOS: quanto o seletor demorou para aparecer.
-/// Só números, nunca nome de arquivo, título de janela ou imagem. Para ler:
-/// `/usr/bin/log show --last 1h --predicate 'subsystem == "app.printou.Printou" AND category == "captura"'`
+/// Log selector latency to the macOS unified log.
+/// Log numbers only. Never log filenames, window titles or images. Inspect with
+/// `/usr/bin/log show --last 1h --predicate 'subsystem == "app.printou.Printou" AND category == "capture"'`
 @MainActor
 enum CaptureLog {
-    private static let logger = Logger(subsystem: "app.printou.Printou", category: "captura")
-    private static let stagesLogger = Logger(subsystem: "app.printou.Printou", category: "captura-etapas")
+    private static let logger = Logger(subsystem: "app.printou.Printou", category: "capture")
+    private static let stagesLogger = Logger(subsystem: "app.printou.Printou", category: "capture-stages")
 
-    /// `ms`: do acionamento até o seletor em todos os monitores; `photos`: o que as fotos levaram.
+    /// Elapsed milliseconds until the selector appears on all displays and time spent taking snapshots.
     static func selectorReady(ms: Int, photos: Int, screens: Int) {
-        logger.notice("seletor pronto ms=\(ms, privacy: .public) fotos=\(photos, privacy: .public) telas=\(screens, privacy: .public)")
+        logger.notice("selector ready ms=\(ms, privacy: .public) photos=\(photos, privacy: .public) screens=\(screens, privacy: .public)")
     }
 
-    /// Onde foi o tempo até o seletor, em ms de cada etapa: do acionamento ao início da preparação,
-    /// a lista do ScreenCaptureKit, as fotos, montar as janelas e mostrá-las.
+    /// Break down latency by stage in milliseconds, from dispatch through preparation,
+    /// ScreenCaptureKit enumeration, snapshots, window creation and presentation.
     static func selectorStages(_ timing: SelectorTiming, built: TimeInterval, shown: TimeInterval) {
         func ms(_ a: TimeInterval, _ b: TimeInterval) -> Int { max(0, Int(((b - a) * 1000).rounded())) }
         stagesLogger.notice("""
-            etapas inicio=\(ms(timing.start, timing.taskStart), privacy: .public) lista=\(ms(timing.taskStart, timing.contentEnd), privacy: .public) \
-            fotos=\(ms(timing.contentEnd, timing.photosEnd), privacy: .public) montar=\(ms(timing.photosEnd, built), privacy: .public) \
-            mostrar=\(ms(built, shown), privacy: .public)
+            stages start=\(ms(timing.start, timing.taskStart), privacy: .public) list=\(ms(timing.taskStart, timing.contentEnd), privacy: .public) \
+            photos=\(ms(timing.contentEnd, timing.photosEnd), privacy: .public) build=\(ms(timing.photosEnd, built), privacy: .public) \
+            show=\(ms(built, shown), privacy: .public)
             """)
     }
 
-    /// Detalhe de montar e mostrar o seletor, somado entre os monitores: `janela=12 dica=30 ...`.
+    /// Aggregate presentation timings across displays, e.g. `window=12 hint=30`.
     static func selectorDetail(_ summary: String) {
-        stagesLogger.notice("detalhe \(summary, privacy: .public)")
+        stagesLogger.notice("detail \(summary, privacy: .public)")
     }
 
-    /// Milissegundos inteiros desde `start` (`systemUptime`).
+    /// Whole milliseconds since `start` on the system uptime clock.
     nonisolated static func ms(since start: TimeInterval) -> Int {
         max(0, Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded()))
     }
 }
 
-/// Início da medição do seletor e o tempo das fotos.
+/// Selector start time and snapshot duration.
 struct SelectorTiming {
     let start: TimeInterval
     let photosMs: Int
@@ -45,7 +45,7 @@ struct SelectorTiming {
     var photosEnd: TimeInterval = 0
 }
 
-/// Soma o tempo de cada trecho nomeado, na ordem em que aparecem.
+/// Accumulate named stage timings in first-seen order.
 struct StageMarks {
     private var last = ProcessInfo.processInfo.systemUptime
     private var totals: [(String, TimeInterval)] = []

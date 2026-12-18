@@ -1,15 +1,15 @@
 import AppKit
 import Foundation
 
-/// Eventos gravados junto com o vídeo (base do zoom automático do Studio).
-/// Posições normalizadas (0…1) dentro da área gravada, origem no topo esquerdo; tempo em segundos do vídeo final.
+/// Events recorded alongside video for Studio's automatic zoom.
+/// Normalized top-left coordinates inside the recording area and seconds in the final video.
 struct StudioEvents: Codable {
     struct Sample: Codable { var t: Double; var x: Double; var y: Double }
     struct Click: Codable { var t: Double; var x: Double; var y: Double; var right: Bool }
     struct Key: Codable { var t: Double }
 
     var version = 1
-    var areaSize: CGSize = .zero // pontos
+    var areaSize: CGSize = .zero // points
     var moves: [Sample] = []
     var clicks: [Click] = []
     var keys: [Key] = []
@@ -21,7 +21,7 @@ struct StudioEvents: Codable {
         return url
     }
 
-    /// Arquivo de eventos de um vídeo, pelo nome (sobrevive a mover o vídeo para outra pasta).
+    /// Key event files by video name so moving the video preserves its events.
     static func url(for video: URL) -> URL {
         let base = video.deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: #" \(\d+\)$"#, with: "", options: .regularExpression)
@@ -38,7 +38,7 @@ struct StudioEvents: Codable {
         try? data.write(to: Self.url(for: video), options: .atomic)
     }
 
-    /// Posição do cursor no instante `t` (interpolação linear entre amostras).
+    /// Linearly interpolate cursor position between samples at time t.
     func position(at t: Double) -> CGPoint? {
         guard !moves.isEmpty else { return nil }
         var lo = 0, hi = moves.count - 1
@@ -54,11 +54,11 @@ struct StudioEvents: Codable {
     }
 }
 
-/// Grava mouse, cliques e teclas durante a gravação, descontando as pausas.
+/// Record pointer motion, clicks and keystrokes, excluding pauses.
 @MainActor
 final class StudioEventRecorder {
     private(set) var events = StudioEvents()
-    private let area: CGRect // coordenadas globais do Cocoa
+    private let area: CGRect // global Cocoa coordinates
     private var timer: Timer?
     private var clickMonitor: Any?
     private let keyTap = KeyTap()
@@ -101,7 +101,7 @@ final class StudioEventRecorder {
                 self.events.keys.append(.init(t: self.now))
             }
         }
-        _ = keyTap.start() // sem a permissão, só não grava as teclas
+        _ = keyTap.start() // omit keystrokes if access is denied
     }
 
     private func sample() {
@@ -121,7 +121,7 @@ final class StudioEventRecorder {
         pausedAt = nil
     }
 
-    /// Reiniciar: zera tudo.
+    /// Clear all events on restart.
     func reset() {
         events.moves.removeAll()
         events.clicks.removeAll()

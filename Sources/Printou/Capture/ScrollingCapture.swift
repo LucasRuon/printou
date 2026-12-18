@@ -2,25 +2,25 @@ import AppKit
 import ScreenCaptureKit
 import SwiftUI
 
-/// O usuário escolhe uma área e rola o conteúdo (ou deixa o Printou rolar sozinho);
-/// o Printou tira fotos e vai juntando.
+/// Capture successive frames as the user or Printou scrolls the selected area
+/// and stitch them together.
 @MainActor
 final class ScrollingCaptureSession {
     final class Model: ObservableObject {
         @Published var heightPoints = 0
-        @Published var status = "Role devagar para baixo ou para o lado"
+        @Published var status = String(localized: "Scroll slowly down or sideways")
         @Published var autoScrolling = false
         @Published var horizontal = false
         @Published var preview: CGImage?
     }
 
-    /// Tamanho (em pontos) da caixa onde a prévia ao vivo é encaixada.
+    /// Live preview bounding box in points.
     private static let previewBox = CGSize(width: 220, height: 420)
 
     private static var current: ScrollingCaptureSession?
 
     private let screen: NSScreen
-    private let rect: CGRect // pontos, topo esquerdo da tela
+    private let rect: CGRect // points from the display's top left
     private var source: (content: SCShareableContent, excluded: Set<CGWindowID>)?
     private var failures = ReadFailures()
 
@@ -53,7 +53,7 @@ final class ScrollingCaptureSession {
         Self.current?.cancel()
         Self.current = self
         let cocoa = screen.cocoaRect(fromTopLeft: rect)
-        // Escurece e trava o resto da tela; só a área continua rolável.
+        // Dim and lock the rest of the screen so only the selected area scrolls.
         let dim = AreaDimWindow(screen: screen, hole: cocoa, takesKey: true)
         dim.onEscape = { [weak self] in self?.cancel() }
         NSApp.activate(ignoringOtherApps: true)
@@ -78,7 +78,7 @@ final class ScrollingCaptureSession {
         Task { await captureOnce() }
     }
 
-    /// Tira uma foto da área e tenta encaixá-la na imagem montada.
+    /// Capture the area and try to append it to the composite.
     @discardableResult
     private func captureOnce() async -> ScrollStitcher.AddResult? {
         guard !busy, active else { return nil }
@@ -87,7 +87,7 @@ final class ScrollingCaptureSession {
         let image: CGImage
         do {
             if source == nil {
-                // O inventário da seleção antecede os controles. As faixas escuras ficam fora do recorte.
+                // The selection inventory predates the controls. The dimming strips lie outside the crop.
                 guard let border, let panel, let previewPanel else { return nil }
                 let windows: [NSWindow] = [border, panel, previewPanel]
                 let content = try await ScreenCapture.content()
@@ -115,9 +115,9 @@ final class ScrollingCaptureSession {
         guard active else { return nil }
         stitcher = result.0
         switch result.1 {
-        case .lost: model.status = "Perdi o alinhamento: role mais devagar"
+        case .lost: model.status = String(localized: "Lost alignment. Scroll more slowly.")
         case .appended, .first:
-            model.status = model.autoScrolling ? "Rolando sozinho…" : "Role devagar para baixo ou para o lado"
+            model.status = model.autoScrolling ? String(localized: "Scrolling automatically…") : String(localized: "Scroll slowly down or sideways")
         case .unchanged: break
         }
         model.heightPoints = Int(CGFloat(stitcher.totalLength) / scale)
@@ -129,9 +129,9 @@ final class ScrollingCaptureSession {
         return result.1
     }
 
-    // MARK: Prévia ao vivo
+    // MARK: Live preview
 
-    /// Painel com a imagem montada até agora, ao lado da área (à direita; à esquerda se não couber).
+    /// Place the preview to the right of the area or to the left if needed.
     private func makePreviewPanel(near cocoa: CGRect) -> NSPanel {
         let visible = screen.visibleFrame
         let box = CGSize(width: Self.previewBox.width, height: min(max(cocoa.height, 200), max(200, visible.height - 160)))
@@ -140,7 +140,7 @@ final class ScrollingCaptureSession {
         var x = cocoa.maxX + 18
         if x + size.width > visible.maxX - 8 {
             x = cocoa.minX - 18 - size.width
-            if x < visible.minX + 8 { x = visible.maxX - size.width - 8 } // não coube em lado nenhum
+            if x < visible.minX + 8 { x = visible.maxX - size.width - 8 } // neither side fits
         }
         let y = min(max(cocoa.maxY - size.height, visible.minY + 8), visible.maxY - size.height - 8)
         let panel = NSPanel(contentRect: CGRect(origin: CGPoint(x: x, y: y), size: size),
@@ -160,7 +160,7 @@ final class ScrollingCaptureSession {
 
     private var previewBoxPixels = CGSize(width: 440, height: 840)
 
-    /// Redesenha a prévia fora da thread principal; se chegar quadro novo no meio, refaz em seguida.
+    /// Render off the main thread. Repeat if another frame arrived during rendering.
     private func refreshPreview() {
         guard active else { return }
         if previewBusy { previewDirty = true; return }
@@ -177,18 +177,18 @@ final class ScrollingCaptureSession {
         }
     }
 
-    // MARK: Rolagem automática
+    // MARK: Automatic scrolling
 
     private func startAutoScroll() {
         guard !model.autoScrolling else { return }
-        // Enviar eventos de rolagem exige a permissão de Acessibilidade.
+        // Posting scroll events requires Accessibility permission.
         guard CGPreflightPostEventAccess() || CGRequestPostEventAccess() else {
-            model.status = "Permita o Printou em Acessibilidade para rolar sozinho"
+            model.status = String(localized: "Allow Printou in Accessibility to scroll automatically")
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             return
         }
         model.autoScrolling = true
-        model.status = "Rolando sozinho…"
+        model.status = String(localized: "Scrolling automatically…")
         Task { await autoScrollLoop() }
     }
 
@@ -219,11 +219,11 @@ final class ScrollingCaptureSession {
         }
     }
 
-    // MARK: Fim
+    // MARK: Completion
 
     func finish() {
         stop()
-        guard let image = stitcher.render() else { HUD.error("Nada foi capturado."); return }
+        guard let image = stitcher.render() else { HUD.error(String(localized: "Nothing was captured.")); return }
         CaptureCoordinator.shared.deliver(image, scale: scale)
     }
 
@@ -251,7 +251,7 @@ final class ScrollingCaptureSession {
 
         var body: some View {
             VStack(spacing: 8) {
-                Text("Prévia").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text(String(localized: "Preview")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 ZStack {
                     if let image = model.preview {
                         Image(decorative: image, scale: 2)
@@ -283,7 +283,7 @@ final class ScrollingCaptureSession {
                         Image(systemName: "arrow.up.and.down.text.horizontal").font(.system(size: 16))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.status).font(.system(size: 12, weight: .medium))
-                            Text("\(model.heightPoints) pt de \(model.horizontal ? "largura" : "altura")").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(String(format: model.horizontal ? String(localized: "%lld pt wide") : String(localized: "%lld pt high"), model.heightPoints)).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         .frame(width: 230, alignment: .leading)
                     }
@@ -291,11 +291,11 @@ final class ScrollingCaptureSession {
                     .glassEffect(.regular, in: .capsule)
 
                     if !model.autoScrolling {
-                        Button("Rolar sozinho", systemImage: "arrow.down.circle", action: auto).glassButton()
-                            .help("O Printou rola a página até o fim (precisa de Acessibilidade)")
+                        Button(String(localized: "Auto-scroll"), systemImage: "arrow.down.circle", action: auto).glassButton()
+                            .help(String(localized: "Scroll to the end of the page automatically (requires Accessibility)"))
                     }
-                    Button("Cancelar", action: cancel).glassButton()
-                    Button("Concluir", action: done).glassButton(prominent: true)
+                    Button(String(localized: "Cancel"), action: cancel).glassButton()
+                    Button(String(localized: "Done"), action: done).glassButton(prominent: true)
                 }
                 .controlSize(.large)
             }

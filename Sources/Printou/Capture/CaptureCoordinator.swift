@@ -3,7 +3,7 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// O que fazer depois de uma captura de imagem.
+/// Actions to perform after taking a screenshot.
 struct AfterCapture {
     var quickAccess = false
     var copy = false
@@ -18,16 +18,16 @@ struct AfterCapture {
     }
 }
 
-/// Orquestra todos os fluxos: seleção → captura → saída (arquivo, área de transferência, acesso rápido).
+/// Coordinate selection, capture and delivery to a file, the clipboard or Quick Access.
 @MainActor
 final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
 
     private var busy = false
-    /// Início da medição do seletor: o atalho, o fim da espera do menu ou a chamada de `perform`.
+    /// Start timing at the shortcut event, after menu dismissal, or when calling `perform`.
     private var actionStart: TimeInterval?
     private var pendingImageHandler: ((CGImage?, CGFloat) -> Void)?
-    /// Última captura (para "reabrir", "fixar" e "anotar" a última).
+    /// Last capture for reopening, pinning or annotating.
     private(set) var lastItem: CaptureItem?
 
     var lastArea: (displayID: CGDirectDisplayID, rect: CGRect)? {
@@ -70,7 +70,7 @@ final class CaptureCoordinator {
                 RecordingController.shared.toggleCamera()
             } else {
                 s.recordCamera.toggle()
-                HUD.show(s.recordCamera ? "Câmera ligada para as gravações" : "Câmera desligada para as gravações", symbol: "video")
+                HUD.show(s.recordCamera ? String(localized: "Camera enabled for recordings") : String(localized: "Camera disabled for recordings"), symbol: "video")
             }
         case .scrollingCapture: captureArea(purpose: .scrolling)
         case .captureText: captureArea(purpose: .text(lineBreaks: nil))
@@ -94,9 +94,9 @@ final class CaptureCoordinator {
         }
     }
 
-    // MARK: Fluxos de captura
+    // MARK: Capture flows
 
-    /// `imageHandler`: em vez de entregar a captura, devolve a imagem (ex.: adicionar no editor aberto).
+    /// Use `imageHandler` to return the image directly, e.g. to add it to an open editor.
     func captureArea(purpose: SelectionPurpose = .screenshot, startInWindowMode: Bool = false, pickScreen: Bool = false,
                      after: AfterCapture? = nil,
                      imageHandler: ((CGImage?, CGFloat) -> Void)? = nil) {
@@ -120,7 +120,7 @@ final class CaptureCoordinator {
                 let content = try await ScreenCapture.content()
                 let contentEnd = ProcessInfo.processInfo.systemUptime
                 let cursor = freeze && showCursor ? CaptureCursor.current() : nil
-                // As fotos correm fora da janela principal; enquanto isso, a lista de janelas.
+                // Take snapshots off the main thread while fetching the window list.
                 let screens = NSScreen.screens, photosStart = ProcessInfo.processInfo.systemUptime
                 async let photos = ScreenCapture.snapshotAll(screens: screens, content: content)
                 let windows = purpose.allowsWindowMode && !pickScreen ? ScreenCapture.onScreenWindows(in: content) : []
@@ -163,7 +163,7 @@ final class CaptureCoordinator {
 
     func capturePreviousArea() {
         guard let last = lastArea, let screen = NSScreen.with(displayID: last.displayID) else {
-            HUD.show("Ainda não há área anterior: selecione uma", symbol: "info.circle.fill")
+            HUD.show(String(localized: "No previous area yet. Select one first."), symbol: "info.circle.fill")
             captureArea()
             return
         }
@@ -189,7 +189,7 @@ final class CaptureCoordinator {
         func selectedImage(_ snap: ScreenSnapshot, _ rect: CGRect? = nil) async throws -> (CGImage, CGFloat) {
             let image = try await ScreenCapture.selectionImage(initial: snap.image, frame: snap.screen.cgFrame,
                                                                freeze: freeze, rect: rect, cursor: cursor) { sourceRect in
-                try await Task.sleep(for: .milliseconds(80)) // espera o seletor sair da tela
+                try await Task.sleep(for: .milliseconds(80)) // wait for the selector to disappear
                 return try await ScreenCapture.snapshot(screen: snap.screen, content: content, sourceRect: sourceRect,
                                                         showsCursor: sourceRect == nil && showCursor)
             }
@@ -221,7 +221,7 @@ final class CaptureCoordinator {
                 deliver(image, scale: scale, after: after, skipBackground: transparent)
                 return
             }
-            // Uma janela normal pode ter fechado enquanto o seletor estava aberto.
+            // The window may have closed during selection.
             let current = try await ScreenCapture.content()
             var (image, scale) = try await ScreenCapture.windowImage(id: info.id, content: current, shadow: Settings.shared.windowShadow)
             if !transparent {
@@ -239,9 +239,9 @@ final class CaptureCoordinator {
         }
     }
 
-    // MARK: Saída
+    // MARK: Output
 
-    /// Aplica as preferências de "depois de capturar" (ou `after`, se informado) a uma imagem.
+    /// Apply the After Capture settings or the explicit `after` override.
     func deliver(_ raw: CGImage, scale rawScale: CGFloat, after: AfterCapture? = nil, skipBackground: Bool? = nil) {
         if let handler = pendingImageHandler {
             pendingImageHandler = nil
@@ -264,10 +264,10 @@ final class CaptureCoordinator {
             if a.quickAccess {
                 QuickAccess.shared.show(item)
             } else if !a.annotate, !a.pin {
-                HUD.show(a.copy ? (a.save ? "Copiada e salva" : "Captura copiada") : (a.save ? "Captura salva" : "Captura feita"))
+                HUD.show(a.copy ? (a.save ? String(localized: "Copied and saved") : String(localized: "Screenshot copied")) : (a.save ? String(localized: "Screenshot saved") : String(localized: "Screenshot taken")))
             }
         } catch {
-            HUD.error("Não consegui salvar: \(error.localizedDescription)")
+            HUD.error(String(format: String(localized: "Couldn’t save: %@"), error.localizedDescription))
         }
     }
 
@@ -279,13 +279,13 @@ final class CaptureCoordinator {
         if asGIF {
             let gif = url.deletingPathExtension().appendingPathExtension("gif")
             do {
-                HUD.show("Gerando GIF…", symbol: "hourglass")
+                HUD.show(String(localized: "Creating GIF…"), symbol: "hourglass")
                 try await GIFExporter.export(video: url, to: gif, fps: Double(s.gifFPS), maxWidth: CGFloat(s.gifWidth))
                 try? FileManager.default.removeItem(at: url)
                 fileURL = gif
                 kind = .gif
             } catch {
-                HUD.error("Falha ao gerar GIF, ficou o vídeo: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t create the GIF. Kept the video: %@"), error.localizedDescription))
             }
         }
         if s.afterRecSave, let moved = try? Output.moveToUserFolder(fileURL) {
@@ -299,18 +299,18 @@ final class CaptureCoordinator {
         if s.afterRecQuickAccess {
             QuickAccess.shared.show(item)
         } else if !s.afterRecEditor {
-            HUD.show(kind == .gif ? "GIF salvo" : "Gravação salva")
+            HUD.show(kind == .gif ? String(localized: "GIF saved") : String(localized: "Recording saved"))
         }
     }
 
-    // MARK: Auxiliares
+    // MARK: Helpers
 
     private func lastImageItem() -> CaptureItem? {
         if let item = lastItem, item.kind == .image, item.image != nil { return item }
         guard let url = History.recent.first(where: { ["png", "jpg", "jpeg", "heic"].contains($0.pathExtension.lowercased()) }),
               let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            HUD.show("Nenhuma captura recente", symbol: "info.circle.fill")
+            HUD.show(String(localized: "No recent captures"), symbol: "info.circle.fill")
             return nil
         }
         return CaptureItem(kind: .image, image: img, fileURL: url, scale: 2, isInUserFolder: true)
@@ -322,7 +322,7 @@ final class CaptureCoordinator {
         } else if let url = History.recent.first {
             AppDelegate.openFile(url, showQuickAccess: true)
         } else {
-            HUD.show("Nenhuma captura recente", symbol: "info.circle.fill")
+            HUD.show(String(localized: "No recent captures"), symbol: "info.circle.fill")
         }
     }
 
@@ -339,7 +339,7 @@ final class CaptureCoordinator {
     private func annotateClipboard() {
         guard let image = NSImage(pasteboard: .general),
               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            HUD.error("Não há imagem na área de transferência")
+            HUD.error(String(localized: "No image on the clipboard"))
             return
         }
         let scale = max(1, CGFloat(cg.width) / max(1, image.size.width))

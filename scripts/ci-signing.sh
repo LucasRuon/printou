@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Prepara a assinatura do Printou no CI com o certificado "Printou" guardado nos segredos do GitHub.
-#   scripts/ci-signing.sh import publicacao   a release vai ser publicada: sem certificado, falha
-#   scripts/ci-signing.sh import pr           não publica (pull request, push sem versão nova): sem
-#                                             PRINTOU_SIGN_P12, o DMG de teste sai ad-hoc, com aviso
-#   scripts/ci-signing.sh cleanup             apaga o keychain temporário (rodar sempre, no fim do job)
+# Load the Printou signing certificate from GitHub secrets.
+#   scripts/ci-signing.sh import publicacao   require the certificate for publication
+#   scripts/ci-signing.sh import pr           allow an ad hoc test DMG if no secret is set
+#   scripts/ci-signing.sh cleanup             delete the temporary keychain at job end
 #
-# Lê PRINTOU_SIGN_P12 (o .p12 em base64) e PRINTOU_SIGN_P12_PASSWORD. Com eles, cria um keychain
-# temporário em $RUNNER_TEMP (ou $TMPDIR), importa o certificado e escreve em $GITHUB_ENV (ou imprime,
-# fora do Actions) PRINTOU_SIGN_IDENTITY (o SHA-1 do "Printou") e PRINTOU_SIGN_KEYCHAIN, que o
-# scripts/build.sh usa. Um p12 presente que não importa falha nos dois modos; só a ausência é tolerada no pr.
-# A lista de keychains do usuário não muda: o codesign recebe o keychain por --keychain.
+# Import PRINTOU_SIGN_P12 (base64) using PRINTOU_SIGN_P12_PASSWORD into a temporary
+# keychain in RUNNER_TEMP or TMPDIR. Export PRINTOU_SIGN_IDENTITY (the Printou SHA-1)
+# and PRINTOU_SIGN_KEYCHAIN for scripts/build.sh via GITHUB_ENV and stdout.
+# Invalid credentials fail in both modes. Keep the user keychain search list intact
+# by passing --keychain to codesign.
 set -euo pipefail
 
 BASE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -38,11 +37,11 @@ cleanup() {
     fi
     restore_keychains
     rm -rf "$STATE"
-    echo "Keychain temporário de assinatura apagado."
+    echo "Deleted temporary signing keychain."
 }
 
 fail_missing() {
-    echo "::error::Falta o certificado de assinatura: $1 Uma publicação não sai sem o certificado Printou (segredos PRINTOU_SIGN_P12 e PRINTOU_SIGN_P12_PASSWORD; crie com scripts/make-signing-cert.sh)."
+    echo "::error::Missing signing certificate. $1 Releases require the Printou certificate. Run scripts/make-signing-cert.sh and set PRINTOU_SIGN_P12 and PRINTOU_SIGN_P12_PASSWORD."
     exit 1
 }
 
@@ -50,12 +49,12 @@ import() {
     local mode="${1:-}"
     case "$mode" in
         publicacao | pr) ;;
-        *) echo "uso: scripts/ci-signing.sh import publicacao|pr" >&2; exit 2 ;;
+        *) echo "usage: scripts/ci-signing.sh import publicacao|pr" >&2; exit 2 ;;
     esac
 
     if [ -z "${PRINTOU_SIGN_P12:-}" ]; then
-        if [ "$mode" = publicacao ]; then fail_missing "o segredo PRINTOU_SIGN_P12 está ausente."; fi
-        echo "::warning::Sem o segredo PRINTOU_SIGN_P12 (pull request de fork?): o DMG de teste sai assinado ad-hoc, e as permissões do macOS não persistem com ele."
+        if [ "$mode" = publicacao ]; then fail_missing "PRINTOU_SIGN_P12 is unset."; fi
+        echo "::warning::PRINTOU_SIGN_P12 is unset. Using ad hoc signing for this test DMG. macOS permissions will not persist."
         emit "PRINTOU_SIGN_IDENTITY=-"
         return 0
     fi
@@ -69,20 +68,20 @@ import() {
     pass="$(openssl rand -hex 24)"
     if ! printf '%s' "$PRINTOU_SIGN_P12" | tr -d ' \r\n' | base64 --decode > "$p12" 2>/dev/null || [ ! -s "$p12" ]; then
         cleanup >/dev/null
-        fail_missing "o PRINTOU_SIGN_P12 não é um base64 válido."
+        fail_missing "PRINTOU_SIGN_P12 is not valid base64."
     fi
 
     security create-keychain -p "$pass" "$KEYCHAIN"
-    restore_keychains # create-keychain pode acrescentar o keychain novo à lista do usuário.
-    security set-keychain-settings "$KEYCHAIN" # sem bloqueio automático durante o build
+    restore_keychains # create-keychain may add the new keychain to the user search list.
+    security set-keychain-settings "$KEYCHAIN" # Disable automatic locking during the build.
     security unlock-keychain -p "$pass" "$KEYCHAIN"
 
     if ! security import "$p12" -k "$KEYCHAIN" -f pkcs12 -P "${PRINTOU_SIGN_P12_PASSWORD:-}" -T /usr/bin/codesign >/dev/null 2>&1; then
         cleanup >/dev/null
-        fail_missing "o PRINTOU_SIGN_P12 não importou (arquivo ou senha PRINTOU_SIGN_P12_PASSWORD errados)."
+        fail_missing "Import failed. Check PRINTOU_SIGN_P12 and PRINTOU_SIGN_P12_PASSWORD."
     fi
     rm -f "$p12"
-    # Deixa o codesign usar a chave sem diálogo.
+    # Let codesign access the key without prompting.
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$KEYCHAIN" >/dev/null 2>&1 || true
 
     local sha1
@@ -90,10 +89,10 @@ import() {
         awk -F'"' '$2 == "Printou" {split($1, f, " "); print f[2]; exit}')"
     if [ -z "$sha1" ]; then
         cleanup >/dev/null
-        fail_missing "o PRINTOU_SIGN_P12 importou, mas não tem a identidade de assinatura \"Printou\"."
+        fail_missing "PRINTOU_SIGN_P12 contains no \"Printou\" signing identity."
     fi
 
-    echo "Certificado Printou importado (SHA-1 $sha1) em $KEYCHAIN."
+    echo "Imported the Printou certificate (SHA-1 $sha1) into $KEYCHAIN."
     emit "PRINTOU_SIGN_IDENTITY=$sha1"
     emit "PRINTOU_SIGN_KEYCHAIN=$KEYCHAIN"
 }
@@ -101,5 +100,5 @@ import() {
 case "${1:-}" in
     import) import "${2:-}" ;;
     cleanup) cleanup ;;
-    *) echo "uso: scripts/ci-signing.sh import publicacao|pr | cleanup" >&2; exit 2 ;;
+    *) echo "usage: scripts/ci-signing.sh import publicacao|pr | cleanup" >&2; exit 2 ;;
 esac

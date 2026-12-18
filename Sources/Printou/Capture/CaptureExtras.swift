@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 import SwiftUI
 
-// MARK: - Fundos (janelas e ferramenta de fundo do editor)
+// MARK: - Window and editor backgrounds
 
 enum Backgrounds {
     static func colors(_ style: WindowBackground) -> [CGColor] {
@@ -15,7 +15,7 @@ enum Backgrounds {
         }
     }
 
-    /// Preenche `rect` (contexto com origem no topo esquerdo).
+    /// Fill `rect` in a context with a top-left origin.
     @MainActor
     static func fill(_ style: WindowBackground, rect: CGRect, in ctx: CGContext, screen: NSScreen?) {
         let picture: CGImage? = switch style {
@@ -24,7 +24,7 @@ enum Backgrounds {
         default: nil
         }
         if let wallpaper = picture {
-            // Preenche cortando o excesso (aspect fill).
+            // Aspect fill, cropping the excess.
             let s = max(rect.width / CGFloat(wallpaper.width), rect.height / CGFloat(wallpaper.height))
             let size = CGSize(width: CGFloat(wallpaper.width) * s, height: CGFloat(wallpaper.height) * s)
             ctx.saveGState()
@@ -44,7 +44,7 @@ enum Backgrounds {
 }
 
 extension Backgrounds {
-    /// Imagem escolhida em Ajustes › Papel de parede.
+    /// Image selected in Settings › Wallpaper.
     static func customImage() -> CGImage? {
         let path = Settings.shared.customWallpaperPath
         guard !path.isEmpty, let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
@@ -53,7 +53,7 @@ extension Backgrounds {
 }
 
 enum WindowBackdrop {
-    /// Coloca a janela capturada sobre o fundo escolhido nos Ajustes, com margem.
+    /// Place the captured window on the user's chosen background with padding.
     @MainActor
     static func compose(_ image: CGImage, scale: CGFloat, screen: NSScreen?) -> CGImage? {
         let s = Settings.shared
@@ -67,9 +67,9 @@ enum WindowBackdrop {
     }
 }
 
-// MARK: - Ocultar ícones da mesa
+// MARK: - Hide desktop icons
 
-/// Cobre os ícones da mesa com uma janela que mostra o papel de parede.
+/// Cover desktop icons with a window showing the wallpaper.
 @MainActor
 enum DesktopIcons {
     private static var windows: [NSWindow] = []
@@ -79,15 +79,15 @@ enum DesktopIcons {
         if persistent {
             persistent = false
             remove()
-            HUD.show("Ícones da mesa visíveis", symbol: "eye")
+            HUD.show(String(localized: "Desktop icons visible"), symbol: "eye")
         } else {
             persistent = true
             if windows.isEmpty { cover() }
-            HUD.show("Ícones da mesa ocultos", symbol: "eye.slash")
+            HUD.show(String(localized: "Desktop icons hidden"), symbol: "eye.slash")
         }
     }
 
-    /// Oculta antes da captura, se a opção estiver ligada. Retorna `true` se ocultou agora.
+    /// Hide before capture if requested. Return true only when newly hidden.
     static func hideForCapture() async -> Bool {
         guard Settings.shared.hideDesktopIcons, windows.isEmpty else { return false }
         cover()
@@ -124,7 +124,7 @@ enum DesktopIcons {
             w.orderFrontRegardless()
             windows.append(w)
         }
-        // Na gravação, só as janelas explicitamente incluídas do Printou entram.
+        // Recordings only include explicitly selected Printou windows.
         ScreenCapture.includedWindowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
     }
 
@@ -143,16 +143,16 @@ enum DesktopIcons {
     }
 }
 
-// MARK: - Tudo em um
+// MARK: - All-in-One
 
-/// Depois de escolher a área, uma barra de vidro pergunta o que fazer com ela.
+/// After area selection, show a glass bar with the available actions.
 @MainActor
 enum AllInOneBar {
     private static var panel: NSPanel?
     private static var backdrop: ChoiceBackdropWindow?
     private static var keyMonitor: Any?
 
-    /// `frozen`: a foto da tela congelada, mostrada escurecida em volta da seleção enquanto você escolhe.
+    /// `frozen` supplies the snapshot to dim around the selection while choosing.
     static func show(screen: NSScreen, rect: CGRect, image: CGImage, scale: CGFloat, content: SCShareableContent?, frozen: CGImage?) {
         close()
         let cocoa = screen.cocoaRect(fromTopLeft: rect)
@@ -160,7 +160,7 @@ enum AllInOneBar {
         self.backdrop = backdrop
         NSApp.activate(ignoringOtherApps: true)
         backdrop.makeKeyAndOrderFront(nil)
-        // Esc também funciona se outra janela do Printou estiver com o foco.
+        // Handle Esc even if another Printou window has focus.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { close(); return nil }
             return event
@@ -168,15 +168,15 @@ enum AllInOneBar {
         let c = CaptureCoordinator.shared
         let run: (@escaping () -> Void) -> () -> Void = { action in { close(); action() } }
         let actions: [(String, String, () -> Void)] = [
-            ("Capturar", "camera", run { c.deliver(image, scale: scale) }),
-            ("Copiar", "doc.on.doc", run { c.deliver(image, scale: scale, after: AfterCapture(copy: true)) }),
-            ("Salvar", "square.and.arrow.down", run { c.deliver(image, scale: scale, after: AfterCapture(save: true)) }),
-            ("Anotar", "pencil.tip.crop.circle", run { c.deliver(image, scale: scale, after: AfterCapture(annotate: true)) }),
-            ("Fixar", "pin", run { c.deliver(image, scale: scale, after: AfterCapture(pin: true)) }),
-            ("Texto", "text.viewfinder", run { Task { await TextRecognizer.recognizeAndCopy(image, keepLineBreaks: Settings.shared.ocrKeepLineBreaks) } }),
-            ("Gravar", "record.circle", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content) } } }),
-            ("GIF", "photo.stack", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content, asGIF: true) } } }),
-            ("Rolagem", "arrow.up.and.down.text.horizontal", run { if content != nil { ScrollingCaptureSession(screen: screen, rect: rect).start() } }),
+            (String(localized: "Capture"), "camera", run { c.deliver(image, scale: scale) }),
+            (String(localized: "Copy"), "doc.on.doc", run { c.deliver(image, scale: scale, after: AfterCapture(copy: true)) }),
+            (String(localized: "Save"), "square.and.arrow.down", run { c.deliver(image, scale: scale, after: AfterCapture(save: true)) }),
+            (String(localized: "Annotate"), "pencil.tip.crop.circle", run { c.deliver(image, scale: scale, after: AfterCapture(annotate: true)) }),
+            (String(localized: "Pin"), "pin", run { c.deliver(image, scale: scale, after: AfterCapture(pin: true)) }),
+            (String(localized: "Text"), "text.viewfinder", run { Task { await TextRecognizer.recognizeAndCopy(image, keepLineBreaks: Settings.shared.ocrKeepLineBreaks) } }),
+            (String(localized: "Record"), "record.circle", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content) } } }),
+            (String(localized: "GIF"), "photo.stack", run { Task { if let content { await RecordingController.shared.start(screen: screen, rect: rect, content: content, asGIF: true) } } }),
+            (String(localized: "Scroll"), "arrow.up.and.down.text.horizontal", run { if content != nil { ScrollingCaptureSession(screen: screen, rect: rect).start() } }),
         ]
         let panel = makeControlPanel(Bar(actions: actions, cancel: { close() }), near: cocoa, on: screen, onEscape: { close() })
         panel.level = NSWindow.Level(rawValue: backdrop.level.rawValue + 1)
@@ -193,8 +193,8 @@ enum AllInOneBar {
         backdrop = nil
     }
 
-    /// Camada sobre a tela durante a escolha: foto congelada escurecida fora da área.
-    /// Esc ou clique fora da área cancelam.
+    /// Overlay the frozen screen and dim everything outside the selection.
+    /// Esc or a click outside the selection cancels.
     private final class ChoiceBackdropWindow: NSWindow {
         private let onCancel: () -> Void
 
@@ -223,7 +223,7 @@ enum AllInOneBar {
         }
 
         override var canBecomeKey: Bool { true }
-        override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
+        override var worksWhenModal: Bool { true } // capture works even with a dialog open
         override func cancelOperation(_ sender: Any?) { onCancel() }
         override func keyDown(with event: NSEvent) {
             if event.keyCode == 53 { onCancel() } else { super.keyDown(with: event) }
@@ -296,7 +296,7 @@ enum AllInOneBar {
                     Divider().frame(height: 34)
                     Button(action: cancel) { Image(systemName: "xmark").frame(width: 34, height: 50) }
                         .buttonStyle(.plain)
-                        .help("Cancelar (Esc)")
+                        .help(String(localized: "Cancel (Esc)"))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .glassEffect(.regular, in: .rect(cornerRadius: 22))

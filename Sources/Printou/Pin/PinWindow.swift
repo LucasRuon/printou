@@ -1,8 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Imagem fixada por cima de tudo. Arraste para mover, role para mudar o tamanho,
-/// clique duplo ou Esc para fechar, botão direito para mais opções.
+/// Pin an image above other windows. Drag to move, scroll to resize,
+/// double-click or press Esc to close, and right-click for more options.
 @MainActor
 final class PinWindow: NSPanel {
     private static var open: [PinWindow] = []
@@ -16,7 +16,7 @@ final class PinWindow: NSPanel {
     private static var hiddenAll = false
 
     static func toggleAll() {
-        guard !open.isEmpty else { HUD.show("Nenhuma imagem fixada", symbol: "pin.slash"); return }
+        guard !open.isEmpty else { HUD.show(String(localized: "No pinned images"), symbol: "pin.slash"); return }
         hiddenAll.toggle()
         for p in open { if hiddenAll { p.orderOut(nil) } else { p.orderFrontRegardless() } }
     }
@@ -26,7 +26,7 @@ final class PinWindow: NSPanel {
     static var hasLocked: Bool { open.contains { $0.locked } }
     static func unlockAll() { open.forEach { $0.setLocked(false) } }
 
-    /// Travada: os cliques atravessam e a imagem quase some quando o mouse passa por cima.
+    /// Locked images ignore clicks and fade when the pointer hovers over them.
     private(set) var locked = false
     private var hoverMonitor: Any?
     private var savedAlpha: CGFloat = 1
@@ -44,7 +44,7 @@ final class PinWindow: NSPanel {
                     NSAnimationContext.runAnimationGroup { $0.duration = 0.15; self.animator().alphaValue = target }
                 }
             }
-            HUD.show("Imagem travada: destrave pelo menu do Printou", symbol: "lock.fill")
+            HUD.show(String(localized: "Image locked. Unlock it from the Printou menu."), symbol: "lock.fill")
         } else {
             if let hoverMonitor { NSEvent.removeMonitor(hoverMonitor) }
             hoverMonitor = nil
@@ -104,13 +104,13 @@ final class PinWindow: NSPanel {
         if Int(event.keyCode) == kVK_Escape { closePin() } else { super.keyDown(with: event) }
     }
 
-    @objc func copyImage() { Output.copyToPasteboard(image, scale: scale); HUD.show("Copiado") }
+    @objc func copyImage() { Output.copyToPasteboard(image, scale: scale); HUD.show(String(localized: "Copied")) }
 
     @objc func saveImage() {
         do {
             let url = try Output.write(image, scale: scale, toUserFolder: true)
             History.add(url)
-            HUD.show("Salvo em \(url.deletingLastPathComponent().lastPathComponent)")
+            HUD.show(String(format: String(localized: "Saved to %@"), url.deletingLastPathComponent().lastPathComponent))
         } catch { HUD.error(error.localizedDescription) }
     }
 
@@ -165,11 +165,11 @@ final class PinWindow: NSPanel {
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let menu = NSMenu()
-            menu.addItem(withTitle: "Copiar", action: #selector(PinWindow.copyImage), keyEquivalent: "").target = pin
-            menu.addItem(withTitle: "Salvar", action: #selector(PinWindow.saveImage), keyEquivalent: "").target = pin
-            menu.addItem(withTitle: "Anotar", action: #selector(PinWindow.annotate), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Copy"), action: #selector(PinWindow.copyImage), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Save"), action: #selector(PinWindow.saveImage), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Annotate"), action: #selector(PinWindow.annotate), keyEquivalent: "").target = pin
             menu.addItem(.separator())
-            let opacity = NSMenuItem(title: "Opacidade", action: nil, keyEquivalent: "")
+            let opacity = NSMenuItem(title: String(localized: "Opacity"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             for v in [100, 75, 50, 25] {
                 let item = NSMenuItem(title: "\(v)%", action: #selector(PinWindow.setOpacity(_:)), keyEquivalent: "")
@@ -180,10 +180,10 @@ final class PinWindow: NSPanel {
             }
             opacity.submenu = sub
             menu.addItem(opacity)
-            menu.addItem(withTitle: "Tamanho original", action: #selector(PinWindow.resetSize), keyEquivalent: "").target = pin
-            menu.addItem(withTitle: "Travar (cliques atravessam)", action: #selector(PinWindow.lockFromMenu), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Original Size"), action: #selector(PinWindow.resetSize), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Lock (click through)"), action: #selector(PinWindow.lockFromMenu), keyEquivalent: "").target = pin
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Fechar", action: #selector(PinWindow.closeFromMenu), keyEquivalent: "").target = pin
+            menu.addItem(withTitle: String(localized: "Close"), action: #selector(PinWindow.closeFromMenu), keyEquivalent: "").target = pin
             return menu
         }
     }

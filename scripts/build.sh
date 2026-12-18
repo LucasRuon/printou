@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Compila o Printou, monta o .app, assina e (opcional) instala em /Applications.
-#   ./scripts/build.sh            → build/Printou.app
-#   ./scripts/build.sh --install  → também copia para /Applications e abre
-#   ./scripts/build.sh --print-identity → só imprime a identidade que assinaria (sem compilar)
-#   ./scripts/build.sh --sign <app>     → só assina um .app já montado (sem compilar)
+# Build and sign Printou.app, then optionally install it in /Applications.
+#   ./scripts/build.sh                  → build/Printou.app
+#   ./scripts/build.sh --install        → also copy to /Applications and launch
+#   ./scripts/build.sh --print-identity → show which identity would sign the app
+#   ./scripts/build.sh --sign <app>     → sign an existing bundle without rebuilding
 #
-# Identidade, nesta ordem: PRINTOU_SIGN_IDENTITY (se definida; "-" é ad-hoc) > certificado "Printou"
-# (scripts/make-signing-cert.sh) > Apple Development/Developer ID > ad-hoc. O macOS liga as permissões
-# (Gravação de Tela etc.) ao requisito de assinatura: só o "Printou", o mesmo da release, as mantém entre
-# builds e versões. PRINTOU_SIGN_KEYCHAIN=<arquivo> restringe a busca e o codesign a esse keychain (CI e testes).
+# Prefer PRINTOU_SIGN_IDENTITY ("-" for ad hoc), then the "Printou" certificate
+# from scripts/make-signing-cert.sh, then Apple Development/Developer ID, then ad hoc.
+# macOS ties permissions to the signing requirement, so use the release certificate
+# across builds. PRINTOU_SIGN_KEYCHAIN=<file> limits lookup and signing to one keychain.
 set -euo pipefail
 
 SIGN_TARGET=""
 if [ "${1:-}" = "--sign" ]; then
-  [ -d "${2:-}" ] || { echo "uso: scripts/build.sh --sign <app>" >&2; exit 2; }
+  [ -d "${2:-}" ] || { echo "usage: scripts/build.sh --sign <app>" >&2; exit 2; }
   SIGN_TARGET="$(cd "$2" && pwd -P)"
 fi
 cd "$(dirname "$0")/.."
@@ -21,17 +21,17 @@ cd "$(dirname "$0")/.."
 KEYCHAIN_ARGS=()
 if [ -n "${PRINTOU_SIGN_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=("$PRINTOU_SIGN_KEYCHAIN"); fi
 
-# Imprime a identidade (o que vai no --sign do codesign); avisos vão para o stderr.
+# Print the identity for codesign --sign to stdout and warnings to stderr.
 choose_identity() {
   if [ -n "${PRINTOU_SIGN_IDENTITY:-}" ]; then echo "$PRINTOU_SIGN_IDENTITY"; return; fi
   local id
-  # Sem -v: o "Printou" é autoassinado e o -v esconde identidades não confiáveis. Assina pelo SHA-1.
+  # Omit -v to include the self-signed Printou identity. Sign by SHA-1.
   id="$(security find-identity -p codesigning ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} 2>/dev/null |
     awk -F'"' '$2 == "Printou" && !/EXPIRED|REVOKED/ {split($1, f, " "); print f[2]; exit}')"
   if [ -n "$id" ]; then echo "$id"; return; fi
   id="$(security find-identity -v -p codesigning ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} 2>/dev/null |
     awk -F'"' '/Apple Development|Developer ID Application/{print $2; exit}')"
-  echo "AVISO: sem o certificado \"Printou\", assinando com ${id:-ad-hoc}: as permissões do macOS (Gravação de Tela etc.) não vão persistir entre builds. Crie o certificado com scripts/make-signing-cert.sh." >&2
+  echo "WARNING: No \"Printou\" certificate. Using ${id:-ad-hoc}. macOS permissions will not persist across builds. Run scripts/make-signing-cert.sh to create the certificate." >&2
   echo "${id:--}"
 }
 
@@ -41,7 +41,7 @@ sign_app() {
   local args=(--force --options runtime --entitlements Resources/Printou.entitlements --sign "$identity")
   if [ "$identity" != "-" ] && [ ${#KEYCHAIN_ARGS[@]} -gt 0 ]; then args+=(--keychain "${KEYCHAIN_ARGS[0]}"); fi
   codesign "${args[@]}" "$app"
-  if [ "$identity" = "-" ]; then echo "Assinado com: ad-hoc"; else echo "Assinado com: $identity"; fi
+  if [ "$identity" = "-" ]; then echo "Signed with: ad-hoc"; else echo "Signed with: $identity"; fi
   codesign --verify --strict "$app" && echo "OK: $app"
 }
 
@@ -57,6 +57,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --arch arm64 --show-bin-path)/Printou" "$APP/Contents/MacOS/Printou"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 
 if [ ! -f Resources/AppIcon.icns ]; then
   TMP="$(mktemp -d)"
@@ -66,7 +67,7 @@ if [ ! -f Resources/AppIcon.icns ]; then
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# Uma identidade estável mantém as permissões do macOS entre builds.
+# A stable signing identity preserves macOS permissions across builds.
 sign_app "$APP"
 
 if [ "${1:-}" = "--install" ]; then
@@ -74,5 +75,5 @@ if [ "${1:-}" = "--install" ]; then
   rm -rf /Applications/Printou.app
   cp -R "$APP" /Applications/Printou.app
   open /Applications/Printou.app
-  echo "Instalado em /Applications/Printou.app"
+  echo "Installed in /Applications/Printou.app"
 fi

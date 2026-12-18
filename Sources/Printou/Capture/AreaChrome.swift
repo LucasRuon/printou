@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Borda tracejada em volta da área sendo gravada ou rolada. Não recebe cliques
-/// e fica fora da captura da própria operação.
+/// Dashed border around the recording or scrolling area. It ignores clicks
+/// and stays out of the resulting capture.
 final class AreaBorderWindow: NSWindow {
     init(cocoaRect: CGRect, color: NSColor) {
         let frame = cocoaRect.insetBy(dx: -4, dy: -4)
@@ -38,7 +38,7 @@ final class EscapablePanel: KeyablePanel {
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 }
 
-/// Painel flutuante com controles (Parar, Concluir…) perto da área.
+/// Floating controls (Stop, Done…) near the selection.
 @MainActor
 func makeControlPanel<V: View>(_ view: V, near cocoaRect: CGRect, on screen: NSScreen, onEscape: (() -> Void)? = nil) -> NSPanel {
     let hosting = FirstMouseHostingView(rootView: view.padding(10))
@@ -57,7 +57,7 @@ func makeControlPanel<V: View>(_ view: V, near cocoaRect: CGRect, on screen: NSS
     panel.hasShadow = true
     panel.level = .statusBar
     panel.isMovableByWindowBackground = true
-    panel.worksWhenModal = true // os controles respondem mesmo com um diálogo aberto
+    panel.worksWhenModal = true // controls work even with a dialog open
     panel.isReleasedWhenClosed = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.contentView = hosting
@@ -66,13 +66,13 @@ func makeControlPanel<V: View>(_ view: V, near cocoaRect: CGRect, on screen: NSS
 }
 
 extension View {
-    /// Botão de vidro; `prominent` usa o vidro com a cor de destaque.
+    /// Glass button. Set prominent to tint it with the accent color.
     @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
         if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
     }
 }
 
-/// Contagem regressiva grande no centro da tela.
+/// Large countdown centered on the screen.
 @MainActor
 enum Countdown {
     static func run(seconds: Int) async {
@@ -95,7 +95,7 @@ enum Countdown {
             try? await Task.sleep(for: .seconds(1))
         }
         panel.orderOut(nil)
-        try? await Task.sleep(for: .milliseconds(120)) // garante que o painel saiu da tela
+        try? await Task.sleep(for: .milliseconds(120)) // wait until the panel leaves the screen
     }
 
     final class CountdownModel: ObservableObject {
@@ -117,22 +117,22 @@ enum Countdown {
     }
 }
 
-/// Escurece a tela inteira menos a área e bloqueia cliques fora dela.
-/// São quatro faixas em volta da área, então nada cobre a área: cliques e rolagem chegam ao app.
+/// Dim everything outside the area and intercept clicks there.
+/// Four strips leave the area uncovered so the underlying app receives clicks and scrolling.
 @MainActor
 final class AreaDimWindow {
     var onEscape: (() -> Void)?
     private var windows: [NSWindow] = []
 
-    /// `hole` em coordenadas globais do Cocoa. `takesKey`: fica com o teclado (Esc cancela).
+    /// `hole` uses global Cocoa coordinates. Set `takesKey` to handle Esc.
     init(screen: NSScreen, hole: CGRect, takesKey: Bool) {
         let f = screen.frame
         let h = hole.insetBy(dx: -3, dy: -3).intersection(f)
         let strips = [
-            CGRect(x: f.minX, y: h.maxY, width: f.width, height: f.maxY - h.maxY), // acima
-            CGRect(x: f.minX, y: f.minY, width: f.width, height: h.minY - f.minY), // abaixo
-            CGRect(x: f.minX, y: h.minY, width: h.minX - f.minX, height: h.height), // esquerda
-            CGRect(x: h.maxX, y: h.minY, width: f.maxX - h.maxX, height: h.height), // direita
+            CGRect(x: f.minX, y: h.maxY, width: f.width, height: f.maxY - h.maxY), // above
+            CGRect(x: f.minX, y: f.minY, width: f.width, height: h.minY - f.minY), // below
+            CGRect(x: f.minX, y: h.minY, width: h.minX - f.minX, height: h.height), // left
+            CGRect(x: h.maxX, y: h.minY, width: f.maxX - h.maxX, height: h.height), // right
         ].filter { $0.width > 0 && $0.height > 0 }
         for (i, r) in strips.enumerated() {
             let w = Strip(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false)
@@ -141,7 +141,7 @@ final class AreaDimWindow {
             w.isOpaque = false
             w.backgroundColor = NSColor.black.withAlphaComponent(0.45)
             w.hasShadow = false
-            w.level = NSWindow.Level(rawValue: 20) // acima dos apps, abaixo da barra de menus, da borda e dos controles
+            w.level = NSWindow.Level(rawValue: 20) // above apps but below the menu bar, border and controls
             w.isReleasedWhenClosed = false
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             let view = SwallowView()
@@ -168,11 +168,11 @@ final class AreaDimWindow {
         var canKey = false
         var onEscape: (() -> Void)?
         override var canBecomeKey: Bool { canKey }
-        override var worksWhenModal: Bool { true } // a captura responde mesmo com um diálogo aberto
+        override var worksWhenModal: Bool { true } // capture works even with a dialog open
         override func cancelOperation(_ sender: Any?) { onEscape?() }
     }
 
-    /// Engole cliques e rolagem fora da área; Esc cancela.
+    /// Consume clicks and scrolls outside the area. Esc cancels.
     private final class SwallowView: NSView {
         var onEscape: (() -> Void)?
         override var acceptsFirstResponder: Bool { true }

@@ -3,7 +3,7 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// Grava um monitor (ou parte dele) em MP4 usando `SCStream` + `SCRecordingOutput`.
+/// Record all or part of a display to MP4 with SCStream and SCRecordingOutput.
 final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegate, SCStreamOutput, @unchecked Sendable {
     struct Options {
         var fps = 30
@@ -30,8 +30,8 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
         self.outputURL = outputURL
     }
 
-    /// `rect` em pontos, com origem no topo esquerdo do monitor. `nil` grava o monitor inteiro.
-    /// As janelas do Printou ficam fora da gravação, exceto as de `including` (teclas, cliques, câmera).
+    /// Use points from the display's top left or nil for the entire display.
+    /// Exclude Printou windows except explicit overlays for keys, clicks and camera.
     func start(display: SCDisplay, rect: CGRect?, content: SCShareableContent, options: Options,
                including: [SCWindow] = []) async throws {
         let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
@@ -44,7 +44,7 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
 
         let config = SCStreamConfiguration()
         if rect != nil { config.sourceRect = area }
-        // H.264 exige dimensões pares.
+        // H.264 requires even dimensions.
         config.width = max(2, Int(area.width * scale) / 2 * 2)
         config.height = max(2, Int(area.height * scale) / 2 * 2)
         config.channelCount = options.mono ? 1 : 2
@@ -63,7 +63,7 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
         outputConfig.videoCodecType = .h264
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        // Saídas de amostra vazias evitam avisos de "frame descartado" do ScreenCaptureKit.
+        // Empty sample outputs suppress ScreenCaptureKit dropped-frame warnings.
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
         if options.systemAudio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue) }
         if options.microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: sampleQueue) }
@@ -74,14 +74,14 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
         try await stream.startCapture()
     }
 
-    /// Mostra ou esconde o cursor no vídeo sem parar a gravação.
+    /// Toggle pointer visibility without stopping the recording.
     func setShowsCursor(_ visible: Bool) async {
         guard let stream, let config, config.showsCursor != visible else { return }
         config.showsCursor = visible
         try? await stream.updateConfiguration(config)
     }
 
-    /// Troca as janelas do Printou que aparecem na gravação (ex.: ligar a câmera no meio).
+    /// Update included windows, e.g. when turning on the camera mid-recording.
     func updateIncludedWindows(_ windows: [SCWindow]) async throws {
         guard let stream, let display else { return }
         try await stream.updateContentFilter(SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: windows))
@@ -98,7 +98,7 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
                     self.resume(with: error)
                 }
             }
-            // Segurança: se o delegate não avisar, encerra depois de alguns segundos.
+            // Time out after a few seconds if the delegate never responds.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.resume(with: nil) }
         }
         self.stream = nil
@@ -159,7 +159,7 @@ enum GIFExporter {
 
         let count = max(1, Int(range.duration.seconds * fps))
         guard let out = CGImageDestinationCreateWithURL(dest as CFURL, UTType.gif.identifier as CFString, count, nil) else {
-            throw NSError(domain: "Printou", code: 2, userInfo: [NSLocalizedDescriptionKey: "Não consegui criar o GIF."])
+            throw NSError(domain: "Printou", code: 2, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn’t create the GIF.")])
         }
         CGImageDestinationSetProperties(out, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / fps]] as CFDictionary
@@ -169,7 +169,7 @@ enum GIFExporter {
             CGImageDestinationAddImage(out, frame, frameProps)
         }
         guard CGImageDestinationFinalize(out) else {
-            throw NSError(domain: "Printou", code: 3, userInfo: [NSLocalizedDescriptionKey: "Falha ao finalizar o GIF."])
+            throw NSError(domain: "Printou", code: 3, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn’t finish the GIF.")])
         }
     }
 }

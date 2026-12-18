@@ -3,9 +3,9 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-// MARK: - Teclas e cliques
+// MARK: - Keystrokes and clicks
 
-/// Lê as teclas digitadas com um event tap só de escuta (precisa da permissão "Monitoramento de Entrada").
+/// Listen for keystrokes with a read-only event tap requiring Input Monitoring.
 final class KeyTap {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -47,7 +47,7 @@ final class KeyTap {
     deinit { stop() }
 }
 
-/// Converte um evento de tecla no texto que aparece na gravação.
+/// Convert a key event to its on-screen representation.
 enum KeystrokeFormatter {
     struct Stroke {
         var text: String
@@ -74,7 +74,7 @@ enum KeystrokeFormatter {
         if name.hasPrefix("F"), name.count > 1 { return Stroke(text: mods + name, isShortcut: true) }
 
         if isShortcut { return Stroke(text: mods + name, isShortcut: true) }
-        // Digitação comum: mostra o caractere de verdade (com maiúscula, acento etc.).
+        // Ordinary typing preserves case and accents.
         let chars = NSEvent(cgEvent: event)?.characters ?? name.lowercased()
         guard !chars.isEmpty, chars.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return nil }
         return Stroke(text: chars, isShortcut: false)
@@ -125,8 +125,8 @@ final class InputOverlayModel: ObservableObject {
     }
 }
 
-/// Janela transparente sobre o monitor gravado que desenha os cliques e as teclas.
-/// Ela é incluída de propósito na gravação.
+/// Draw clicks and keystrokes in a transparent window over the recorded display.
+/// Include this window in the recording.
 @MainActor
 final class InputOverlayWindow: NSWindow {
     let model = InputOverlayModel()
@@ -134,7 +134,7 @@ final class InputOverlayWindow: NSWindow {
     private var mouseMonitor: Any?
     private let screenFrame: CGRect
 
-    /// `area` em pontos com origem no topo esquerdo da tela: as teclas aparecem embaixo dela.
+    /// Show keystrokes at the bottom of the area, specified in points from the display's top left.
     init(screen: NSScreen, area: CGRect) {
         screenFrame = screen.frame
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -149,7 +149,7 @@ final class InputOverlayWindow: NSWindow {
         contentView = NSHostingView(rootView: InputOverlayView(model: model, area: area))
     }
 
-    /// Começa a escutar. Retorna `false` se as teclas não puderem ser lidas (sem permissão).
+    /// Start listening. Return false when input access is unavailable.
     func startListening(clicks: Bool, keys: KeystrokeMode) -> Bool {
         if clicks {
             mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -216,10 +216,10 @@ private struct ClickRipple: View {
     }
 }
 
-// MARK: - Câmera
+// MARK: - Camera
 
-/// Bolha redonda com a câmera, por cima de tudo. Arraste para mover, role para mudar o tamanho.
-/// Também entra na gravação.
+/// Floating camera bubble. Drag to move and scroll to resize.
+/// Include it in the recording.
 @MainActor
 final class CameraWindow: NSPanel {
     private let session: AVCaptureSession
@@ -248,7 +248,7 @@ final class CameraWindow: NSPanel {
         isMovableByWindowBackground = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
-        worksWhenModal = true // dá para mover a câmera mesmo com um diálogo aberto
+        worksWhenModal = true // allow moving the camera while a dialog is open
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let view = CameraView(frame: CGRect(origin: .zero, size: frame.size), window: self)

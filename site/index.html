@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-pt="Printou — Capturas e gravações no Mac">Printou — Screenshots and recordings for Mac</title>
+  <meta name="description" content="Capture, record and annotate your Mac screen with one shortcut. Free and open source.">
+  <link rel="icon" href="images/icone.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="language.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a href="#top" class="brand"><img src="images/icone.png" width="40" height="40" alt="">Printou</a>
+      <nav>
+        <a href="#features" data-pt="Recursos">Features</a>
+        <a href="#install" data-pt="Instalação">Installation</a>
+        <a href="#shortcuts" data-pt="Atalhos">Shortcuts</a>
+      </nav>
+      <div id="language" role="group" hidden>
+        <button type="button" value="en" title="English" lang="en" aria-pressed="true">EN</button>
+        <span aria-hidden="true">/</span>
+        <button type="button" value="pt" title="Português" lang="pt-BR" aria-pressed="false">PT</button>
+      </div>
+    </div>
+  </header>
+  <main id="top">
+    <section class="wrap hero">
+      <div class="intro">
+        <p class="eyebrow" data-pt="Printou para macOS">Printou for macOS</p>
+        <h1><span data-pt="Capture, grave e">Capture, record and</span> <span class="selection" data-pt="anote.">annotate.</span></h1>
+        <p class="lead" data-pt="Um atalho para capturar a tela do Mac, editar e compartilhar. Grátis e de código aberto.">One shortcut to capture your Mac screen, edit and share. Free and open source.</p>
+      </div>
+      <img class="hero-shot" src="images/en/destaque.jpg" fetchpriority="high"
+           alt="Printou’s image editor with arrows and numbered callouts on a screenshot"
+           data-alt="Editor de imagens do Printou com setas e marcadores numerados em uma captura">
+      <div class="actions">
+        <a class="download" href="https://github.com/LucasRuon/printou/releases/latest">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          <span data-pt="Baixar para Mac">Download for Mac</span>
+        </a>
+        <a class="text-link" href="#install" data-pt="Como instalar">How to install</a>
+      </div>
+    </section>
+
+    <section class="wrap" id="features">
+      <h2 data-pt="Recursos">Features</h2>
+      <div class="split">
+        <div>
+          <h3 data-pt="Captura">Capture</h3>
+          <p data-pt="Selecione uma área, uma janela ou a tela inteira. Role em qualquer direção para juntar uma página longa. Copie textos e leia QR codes com OCR.">Select an area, a window or your whole screen. Scroll in either direction to stitch a long page. Copy text with OCR and scan QR codes.</p>
+          <h3 data-pt="Gravação">Recording</h3>
+          <p data-pt="Grave em MP4 ou GIF. Escolha o áudio do sistema, o microfone e a câmera. Mostre cliques e teclas e pause quando precisar.">Record MP4 video or a GIF. Choose system audio, microphone and camera. Show clicks and keystrokes, and pause when you need to.</p>
+          <h3 data-pt="Editor de imagem">Image editor</h3>
+          <p data-pt="Desenhe setas, numere etapas e desfoque dados sensíveis. Combine imagens e salve um projeto .printou para editar depois.">Draw arrows, number steps and blur sensitive details. Combine images and save a .printou project to edit later.</p>
+          <h3 data-pt="Editor de vídeo">Video editor</h3>
+          <p data-pt="Corte trechos e deixe o Studio aproximar os cliques automaticamente. Exporte um vídeo, um GIF ou um quadro.">Cut out sections and let Studio automatically zoom in on clicks. Export a video, a GIF or a single frame.</p>
+          <h3 data-pt="Acesso rápido e mais">Quick Access and more</h3>
+          <p data-pt="Arraste miniaturas, pesquise no histórico e fixe imagens sobre outros apps. Use a API por URL e escolha inglês ou português em Ajustes.">Drag thumbnails, search your history and pin images above other apps. Automate with the URL API and choose English or Portuguese in Settings.</p>
+        </div>
+        <img class="video" src="images/en/editor-video.jpg" alt="Video editor with cuts and Studio zoom tracks" data-alt="Editor de vídeo com faixas de cortes e zoom do Studio">
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2 data-pt="Instalação">Installation</h2>
+        <h3 data-pt="Pelo Terminal">With Terminal</h3>
+        <p data-pt="Use o mesmo comando para instalar ou atualizar.">Run the same command to install or update.</p>
+        <div class="terminal">
+          <code>curl -fsSL --retry 3 https://raw.githubusercontent.com/LucasRuon/printou/main/scripts/install.sh | bash</code>
+          <button type="button" id="copy" hidden data-pt="Copiar" aria-live="polite">Copy</button>
+        </div>
+        <div class="split">
+          <div>
+            <h3 data-pt="Pelo DMG">With a DMG</h3>
+            <p><a href="https://github.com/LucasRuon/printou/releases/latest" data-pt="Baixe o DMG">Download the DMG</a> <span data-pt="e arraste o Printou para Aplicativos.">and drag Printou to Applications.</span></p>
+            <p data-pt="O projeto não tem conta de desenvolvedor paga, por isso a Apple não notarizou o app. Se o macOS bloquear a abertura, confirme que baixou o arquivo oficial e use uma destas opções.">The project has no paid developer account, so Apple hasn’t notarized the app. If macOS blocks the first launch, verify you downloaded the official file and use either option below.</p>
+            <ul>
+              <li data-pt="Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim">System Settings › Privacy &amp; Security › Open Anyway</li>
+              <li><span data-pt="No Terminal, execute">In Terminal, run</span> <code>xattr -dr com.apple.quarantine /Applications/Printou.app</code></li>
+            </ul>
+            <p data-pt="Na primeira abertura, permita a Gravação de Tela.">On first launch, allow Screen Recording.</p>
+          </div>
+          <img src="images/en/instalacao.png" alt="Printou and the Applications folder in Finder" data-alt="Printou e a pasta Aplicativos no Finder">
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" id="shortcuts">
+      <h2 data-pt="Atalhos padrão">Default shortcuts</h2>
+      <div class="split">
+        <div>
+          <dl>
+            <dt><kbd>⌃⇧2</kbd></dt><dd data-pt="Tudo em um">All-in-One</dd>
+            <dt><kbd>⌃⇧3</kbd></dt><dd data-pt="Tela inteira">Full screen</dd>
+            <dt><kbd>⌃⇧4</kbd></dt><dd data-pt="Área">Area</dd>
+            <dt><kbd>⌃⇧5</kbd></dt><dd data-pt="Janela">Window</dd>
+            <dt><kbd>⌃⇧6</kbd></dt><dd data-pt="Área anterior">Previous area</dd>
+            <dt><kbd>⌃⇧7</kbd></dt><dd data-pt="Capturar texto (OCR)">Capture text (OCR)</dd>
+            <dt><kbd>⌃⇧8</kbd></dt><dd data-pt="Captura com rolagem">Scrolling capture</dd>
+            <dt><kbd>⌃⇧9</kbd></dt><dd data-pt="Gravar tela / parar">Start or stop recording</dd>
+          </dl>
+          <p data-pt="Personalize em Ajustes › Atalhos.">Customize in Settings › Shortcuts.</p>
+        </div>
+        <img src="images/en/ajustes.png" alt="Printou Settings" data-alt="Ajustes do Printou">
+      </div>
+    </section>
+    <section class="wrap requirements">
+      <h2 data-pt="Requisitos">Requirements</h2>
+      <p>macOS 26+ &nbsp;·&nbsp; Apple Silicon (arm64)</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <strong>Printou</strong>
+    <a href="https://github.com/LucasRuon/printou">GitHub</a>
+    <a href="https://github.com/LucasRuon/printou/blob/main/LICENSE" data-pt="Licença MIT">MIT License</a>
+  </footer>
+</body>
+</html>

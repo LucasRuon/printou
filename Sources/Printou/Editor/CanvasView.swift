@@ -2,13 +2,13 @@ import AppKit
 import Carbon.HIToolbox
 import Combine
 
-/// Área de desenho do editor. Converte o mouse para pixels da imagem e cria/edita objetos.
+/// Convert pointer coordinates to image pixels to create and edit objects.
 final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     let doc: EditorDocument
     var onCopy: (() -> Void)?
-    /// Espaço reservado para as barras de vidro flutuantes.
+    /// Space reserved for floating glass toolbars.
     var insets = NSEdgeInsets(top: 52, left: 0, bottom: 56, right: 0) { didSet { needsDisplay = true } }
-    /// Deslocamento ao rolar com zoom maior que a janela.
+    /// Scroll offset when zoomed beyond the window.
     private var pan: CGPoint = .zero
 
     private var cancellable: AnyCancellable?
@@ -40,20 +40,20 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    // MARK: Conversão de coordenadas
+    // MARK: Coordinate conversion
 
     private var available: CGRect {
         CGRect(x: insets.left, y: insets.top, width: max(10, bounds.width - insets.left - insets.right),
                height: max(10, bounds.height - insets.top - insets.bottom))
     }
 
-    /// Tamanho total do que aparece (imagem cortada + margem da ferramenta de fundo), em pixels da imagem.
+    /// Total visible size in image pixels including crop and background padding.
     private var contentSize: CGSize {
         let p = doc.paddingPx
         return CGSize(width: doc.cropRect.width + 2 * p, height: doc.cropRect.height + 2 * p)
     }
 
-    /// Escala de "ajustar à janela" (nunca maior que o tamanho real).
+    /// Scale to fit the window without exceeding actual size.
     var fitScaleValue: CGFloat {
         let c = contentSize, avail = available
         return max(0.01, min(avail.width / c.width, avail.height / c.height, 1 / doc.pixelScale))
@@ -64,7 +64,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         return fitScaleValue
     }
 
-    /// Canto superior esquerdo do conteúdo (com o fundo) na view.
+    /// Top left of the content including its background in view coordinates.
     private var contentOrigin: CGPoint {
         let s = fitScale, c = contentSize, avail = available
         return CGPoint(x: (avail.midX - c.width * s / 2 + pan.x).rounded(), y: (avail.midY - c.height * s / 2 + pan.y).rounded())
@@ -112,11 +112,11 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         CGRect(p1: toView(r.origin), p2: toView(CGPoint(x: r.maxX, y: r.maxY)))
     }
 
-    // MARK: Desenho
+    // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        // Fundo com degradê suave para o vidro das barras ter o que refratar.
+        // A subtle gradient gives the glass controls something to refract.
         let gradient = NSGradient(colors: [NSColor(calibratedRed: 0.10, green: 0.10, blue: 0.14, alpha: 1),
                                            NSColor(calibratedRed: 0.16, green: 0.12, blue: 0.20, alpha: 1)])
         gradient?.draw(in: bounds, angle: -90)
@@ -125,7 +125,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let dest = CGRect(origin: o, size: CGSize(width: crop.width * s, height: crop.height * s))
 
         if let bg = doc.background {
-            // Fundo, cantos e sombra como no arquivo final.
+            // Match the exported background, corners and shadow.
             let c = contentSize
             Backgrounds.fill(bg.style, rect: CGRect(origin: contentOrigin, size: CGSize(width: c.width * s, height: c.height * s)),
                              in: ctx, screen: window?.screen)
@@ -285,7 +285,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         needsDisplay = true
     }
 
-    /// "Expandir a tela automaticamente": se um objeto saiu da imagem, a tela cresce para caber.
+    /// Optionally expand the canvas to fit objects moved beyond its edges.
     private func expandIfNeeded() {
         guard Settings.shared.autoExpandCanvas, !doc.isCropped else { return }
         let margin = 16 * doc.pixelScale
@@ -308,7 +308,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         return CGPoint(x: s.x + (p.x >= s.x ? side : -side), y: s.y + (p.y >= s.y ? side : -side))
     }
 
-    // MARK: Teclado
+    // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
         let code = Int(event.keyCode)
@@ -367,7 +367,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
     }
 
-    // MARK: Texto
+    // MARK: Text
 
     private func beginText(at anchor: CGPoint, existing: Annotation?) {
         let fontSize = existing?.fontSize ?? doc.fontSize
@@ -382,7 +382,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         tf.focusRingType = .none
         tf.font = NSFont.systemFont(ofSize: fontSize * fitScale, weight: .bold)
         tf.textColor = NSColor(cgColor: color)
-        tf.placeholderString = "Digite…"
+        tf.placeholderString = String(localized: "Type here…")
         tf.delegate = self
         tf.cell?.wraps = false
         tf.cell?.isScrollable = true

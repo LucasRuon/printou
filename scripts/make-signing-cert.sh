@@ -1,34 +1,33 @@
 #!/usr/bin/env bash
-# Cria, uma vez, o certificado autoassinado "Printou" que assina toda release e todo build local.
-#   ./scripts/make-signing-cert.sh [pasta]   pasta de saída (padrão: ~/Documents/Printou-assinatura)
-#   PRINTOU_KEYCHAIN=<arquivo>               keychain de destino (padrão: o Keychain de login)
+# Create the self-signed Printou certificate once for local and release builds.
+#   ./scripts/make-signing-cert.sh [folder]   defaults to ~/Documents/Printou-assinatura
+#   PRINTOU_KEYCHAIN=<file>                  defaults to the login keychain
 #
-# O que faz: gera uma chave RSA 2048 e um certificado de assinatura de código com nome comum "Printou",
-# válido por 20 anos; importa os dois no keychain, liberando o /usr/bin/codesign; grava na pasta
-# printou-assinatura.p12 e printou-assinatura-senha.txt (chmod 600); imprime o SHA-1 e os comandos
-# `gh secret set` dos segredos PRINTOU_SIGN_P12 (o .p12 em base64) e PRINTOU_SIGN_P12_PASSWORD.
+# Generate a 2048-bit RSA key and a 20-year code signing certificate with CN=Printou.
+# Import both into the keychain, grant /usr/bin/codesign access, then write
+# printou-assinatura.p12 and printou-assinatura-senha.txt with mode 600.
+# Print the SHA-1 and commands to set the GitHub secrets PRINTOU_SIGN_P12 (base64)
+# and PRINTOU_SIGN_P12_PASSWORD.
 #
-# Saída: 0 ao criar; 1 se o keychain já tem um certificado "Printou" (nada é criado nem mexido);
-# 2 em erro de uso (pasta dentro do repositório, .p12 já existente na pasta, falha do openssl/security).
+# Exit codes: 0 for success, 1 if a Printou certificate already exists in the
+# keychain, 2 for usage, export or import errors.
 #
-# IMPORTANTE: guarde uma cópia do .p12 e da senha fora deste Mac. A chave privada nunca vai para o
-# repositório. O macOS liga as permissões do Printou (Gravação de Tela, Microfone, Câmera,
-# Acessibilidade...) a este certificado: se a chave for perdida ou trocada, o novo certificado gera
-# outro requisito de assinatura e todo mundo precisa dar as permissões de novo, uma vez.
+# Back up both files off this Mac. Keep the private key out of the repository.
+# macOS ties Screen Recording, Microphone, Camera and Accessibility permissions
+# to the certificate. Replacing it means everyone must grant permissions again.
 #
-# O certificado é autoassinado e não precisa ser marcado como confiável: o codesign assina com ele
-# assim mesmo (o `security find-identity -v` o esconde, porque filtra os não confiáveis; sem o -v ele
-# aparece com CSSMERR_TP_NOT_TRUSTED). Na primeira assinatura o macOS pode perguntar se o codesign pode
-# usar a chave; responda "Sempre Permitir".
+# Self-signed certificates work with codesign without an explicit trust setting.
+# security find-identity -v hides them, while omitting -v shows CSSMERR_TP_NOT_TRUSTED.
+# If macOS prompts on first use, choose "Always Allow" for codesign.
 set -euo pipefail
 
-OPENSSL=/usr/bin/openssl # LibreSSL do sistema: gera um .p12 que o `security import` aceita.
+OPENSSL=/usr/bin/openssl # System LibreSSL generates a .p12 compatible with security import.
 NAME=Printou
 DAYS=7300
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 OUT="${1:-$HOME/Documents/Printou-assinatura}"
 
-die() { echo "ERRO: $*" >&2; exit 2; }
+die() { echo "ERROR: $*" >&2; exit 2; }
 
 login_keychain() {
     local kc
@@ -37,7 +36,7 @@ login_keychain() {
 }
 KEYCHAIN="${PRINTOU_KEYCHAIN:-$(login_keychain)}"
 
-# SHA-1 de cada certificado do keychain cujo nome comum é exatamente "Printou".
+# SHA-1 of each certificate whose common name is exactly "Printou".
 printou_sha1s() {
     local tmp pem
     tmp="$(mktemp -d)"
@@ -55,12 +54,12 @@ printou_sha1s() {
 
 existing="$(printou_sha1s)"
 if [ -n "$existing" ]; then
-    echo "Já existe um certificado \"$NAME\" em $KEYCHAIN (SHA-1 $(echo "$existing" | head -n 1)); nada foi criado." >&2
-    echo "Para assinar em outro Mac ou no CI, use o .p12 que você guardou." >&2
+    echo "A \"$NAME\" certificate already exists in $KEYCHAIN (SHA-1 $(echo "$existing" | head -n 1)). Skipping creation." >&2
+    echo "Use the saved .p12 to sign on another Mac or in CI." >&2
     exit 1
 fi
 
-# Caminho absoluto da pasta de saída, mesmo que ela ainda não exista.
+# Resolve the output folder even if it does not exist yet.
 abs_path() {
     local p="$1" rest=""
     case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
@@ -71,14 +70,14 @@ abs_path() {
     echo "$(cd "$p" && pwd -P)$rest"
 }
 OUT_ABS="$(abs_path "$OUT")"
-# Sem diferenciar maiúsculas: no APFS padrão, /Users/x/developer/printou é a mesma pasta que /Users/x/Developer/printou.
-minusculas() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
-case "$(minusculas "$OUT_ABS")/" in
-    "$(minusculas "$REPO")"/*) die "a pasta de saída ($OUT_ABS) fica dentro do repositório; escolha uma pasta fora dele." ;;
+# Compare paths ignoring case on default APFS volumes.
+lowercase() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+case "$(lowercase "$OUT_ABS")/" in
+    "$(lowercase "$REPO")"/*) die "Output folder $OUT_ABS is inside the repository. Choose an external folder." ;;
 esac
 P12="$OUT_ABS/printou-assinatura.p12"
 PASSFILE="$OUT_ABS/printou-assinatura-senha.txt"
-[ ! -e "$P12" ] || die "$P12 já existe; não sobrescrevo uma chave guardada. Mova-o ou escolha outra pasta."
+[ ! -e "$P12" ] || die "$P12 already exists. Move your saved key or choose another folder."
 
 umask 077
 WORK="$(mktemp -d)"
@@ -99,13 +98,13 @@ subjectKeyIdentifier = hash
 EOF
 
 "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days "$DAYS" -config "$WORK/cert.cnf" \
-    -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 || die "o openssl não gerou o certificado."
+    -keyout "$WORK/key.pem" -out "$WORK/cert.pem" >/dev/null 2>&1 || die "OpenSSL could not generate the certificate."
 "$OPENSSL" rand -base64 24 | tr -d '\n/+=' > "$WORK/senha"
 "$OPENSSL" pkcs12 -export -name "$NAME" -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
-    -out "$WORK/printou-assinatura.p12" -passout "file:$WORK/senha" || die "o openssl não gerou o .p12."
+    -out "$WORK/printou-assinatura.p12" -passout "file:$WORK/senha" || die "OpenSSL could not generate the .p12."
 
 security import "$WORK/printou-assinatura.p12" -k "$KEYCHAIN" -f pkcs12 -P "$(cat "$WORK/senha")" \
-    -T /usr/bin/codesign >/dev/null || die "o security não importou o certificado em $KEYCHAIN."
+    -T /usr/bin/codesign >/dev/null || die "Could not import the certificate into $KEYCHAIN."
 
 mkdir -p "$OUT_ABS"
 cp "$WORK/printou-assinatura.p12" "$P12"
@@ -114,18 +113,18 @@ chmod 600 "$P12" "$PASSFILE"
 
 SHA1="$("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
 security find-identity -p codesigning "$KEYCHAIN" | grep -q "$SHA1" \
-    || die "o certificado foi importado, mas o codesign não o enxerga como identidade em $KEYCHAIN."
+    || die "Import succeeded but codesign cannot find the identity in $KEYCHAIN."
 
 cat <<EOF
-Certificado "$NAME" criado em $KEYCHAIN.
+Created the "$NAME" certificate in $KEYCHAIN.
   SHA-1: $SHA1
-  Requisito dos apps assinados: identifier "app.printou.Printou" and certificate leaf = H"$(echo "$SHA1" | tr 'A-F' 'a-f')"
+  Designated requirement: identifier "app.printou.Printou" and certificate leaf = H"$(echo "$SHA1" | tr 'A-F' 'a-f')"
   .p12:  $P12
-  senha: $PASSFILE
+  Password file: $PASSFILE
 
-Guarde uma cópia dos dois arquivos fora deste Mac: perder a chave obriga a dar as permissões de novo.
+Back up both files off this Mac. Losing the key means users must grant permissions again.
 
-Segredos do GitHub (rode na pasta do repositório):
+Run these commands from the repository to set the GitHub secrets.
   base64 -i "$P12" | gh secret set PRINTOU_SIGN_P12
   gh secret set PRINTOU_SIGN_P12_PASSWORD < "$PASSFILE"
 EOF

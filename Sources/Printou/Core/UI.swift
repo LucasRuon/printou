@@ -1,23 +1,23 @@
 import AppKit
 import SwiftUI
 
-/// Hosting view que aceita o primeiro clique mesmo sem a janela estar ativa.
+/// Accept the first click even when the hosting window is inactive.
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Hosting view que não recebe cliques (para dicas sobre outras views).
+/// Ignore clicks on hints over other views.
 final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// Painel que pode virar janela-chave sem ativar o app (útil para Esc).
+/// Allow the panel to become key without activating the app so Esc still works.
 class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
 extension Timer {
-    /// Repete também com um diálogo modal ou um menu aberto (`scheduledTimer` só roda no modo padrão).
+    /// Repeat even during a modal dialog or menu tracking, unlike a default-mode scheduled timer.
     static func repeating(every interval: TimeInterval, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
         let timer = Timer(timeInterval: interval, repeats: true, block: block)
         RunLoop.main.add(timer, forMode: .common)
@@ -25,8 +25,8 @@ extension Timer {
     }
 }
 
-/// Adia uma ação na thread principal sem ocupar a fila principal: se a ação abrir um diálogo modal,
-/// `DispatchQueue.main` e as Tasks continuam andando, e um novo print ainda responde.
+/// Defer main-thread work without occupying the main queue. If a modal dialog opens,
+/// queued blocks and tasks can still run and new captures remain responsive.
 enum MainLoop {
     static func run(after delay: TimeInterval = 0, _ action: @escaping @MainActor () -> Void) {
         let timer = Timer(timeInterval: delay, repeats: false) { _ in MainActor.assumeIsolated { action() } }
@@ -34,13 +34,13 @@ enum MainLoop {
     }
 }
 
-/// Mensagens curtas e flutuantes ("Copiado", "Texto copiado"...).
+/// Short floating messages such as “Copied”.
 @MainActor
 enum HUD {
     private static var panel: NSPanel?
     private static var hideWork: DispatchWorkItem?
     private static var text: String?
-    /// O texto do HUD na tela agora, se houver (usado pelo `--selftest-ui`).
+    /// Current HUD message, if any, for UI tests.
     static var visibleText: String? { panel?.isVisible == true ? text : nil }
 
     static func show(_ text: String, symbol: String = "checkmark.circle.fill", duration: TimeInterval = 1.8,
@@ -62,7 +62,7 @@ enum HUD {
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .glassEffect(.regular, in: .capsule)
-        .padding(12) // espaço para a sombra e o brilho do vidro
+        .padding(12) // room for the glass glow and shadow
 
         let hosting = FirstMouseHostingView(rootView: view)
         let size = hosting.fittingSize
@@ -95,7 +95,7 @@ enum HUD {
     static func error(_ text: String) { show(text, symbol: "exclamationmark.triangle.fill", duration: 3) }
 }
 
-/// Mostra o app no Dock e no ⌘Tab enquanto houver uma janela "normal" aberta (editor, ajustes).
+/// Show Printou in the Dock and ⌘Tab while a regular window such as Settings or an editor is open.
 @MainActor
 enum AppPresence {
     private static var count = 0
@@ -116,7 +116,7 @@ enum AppPresence {
 enum Permissions {
     static var hasScreenCapture: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// Pede a permissão de Gravação de Tela. Retorna `true` se já estiver concedida.
+    /// Request Screen Recording access. Return true if already granted.
     static func ensureScreenCapture() -> Bool {
         if CGPreflightScreenCaptureAccess() { return true }
         let asked = UserDefaults.standard.bool(forKey: "askedScreenCapture")
@@ -125,10 +125,10 @@ enum Permissions {
 
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "O Printou precisa de permissão para gravar a tela"
-        alert.informativeText = "Abra Ajustes do Sistema › Privacidade e Segurança › Gravação de Tela e Áudio do Sistema, ative o Printou e abra o app de novo."
-        alert.addButton(withTitle: "Abrir Ajustes")
-        alert.addButton(withTitle: "Agora não")
+        alert.messageText = String(localized: "Printou needs permission to record the screen")
+        alert.informativeText = String(localized: "Open System Settings › Privacy & Security › Screen & System Audio Recording, enable Printou, then reopen the app.")
+        alert.addButton(withTitle: String(localized: "Open Settings"))
+        alert.addButton(withTitle: String(localized: "Not Now"))
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         }

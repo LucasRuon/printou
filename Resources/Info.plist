@@ -3,14 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>pt-BR</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Printou</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Imagem</string>
+			<string>Image</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -22,7 +22,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Projeto do Printou</string>
+			<string>Printou Project</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -34,7 +34,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Vídeo</string>
+			<string>Video</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -52,7 +52,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>app.printou.project</string>
 			<key>UTTypeDescription</key>
-			<string>Projeto do Printou</string>
+			<string>Printou Project</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -91,9 +91,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.4</string>
+	<string>1.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
@@ -103,10 +103,10 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Printou — app pessoal de captura de tela.</string>
+	<string>Printou — screen capture and recording for Mac.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>O Printou mostra sua câmera nas gravações de tela em que você ativar a câmera.</string>
+	<string>Printou shows your camera only in screen recordings where you enable it.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>O Printou usa o microfone só durante as gravações de tela em que você ativar o microfone.</string>
+	<string>Printou uses the microphone only in screen recordings where you enable it.</string>
 </dict>
 </plist>

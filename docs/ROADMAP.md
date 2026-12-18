@@ -1,27 +1,26 @@
 # Roadmap
 
-Legenda: ✅ tem · 🟡 parcial · ❌ falta
+## Planned
 
-## Falta fazer
-
-| Recurso | Esforço | Observação |
+| Feature | Effort | Notes |
 |---|---|---|
-| Faixas de áudio separadas na gravação (sistema e microfone), com volume por faixa | grande | exige trocar o `SCRecordingOutput` por um `AVAssetWriter` próprio |
-| Recuperar também o trecho em andamento depois de um travamento | grande | mesma troca: MP4 fragmentado (`movieFragmentInterval`) |
-| Cores com nome nas "minhas cores" | pequeno | |
-| Atualizar o papel de parede ao trocar de Space | pequeno | |
-| Zoom da régua da linha do tempo do vídeo | pequeno | |
-| Notarização e universal binary (Intel) | depende de conta de desenvolvedor | |
-| Internacionalização (hoje só português do Brasil) | médio | |
+| Separate system and microphone audio tracks with independent volume controls | Large | Replace `SCRecordingOutput` with a custom `AVAssetWriter`. |
+| Recover the active recording segment after a crash | Large | The same change enables fragmented MP4 using `movieFragmentInterval`. |
+| Name saved colors in My Colors | Small | |
+| Refresh the wallpaper when switching Spaces | Small | |
+| Zoom the video timeline ruler | Small | |
+| Notarization and a universal binary for Intel support | Pending | Notarization requires a paid developer account. |
 
-## Já existe
+## Available
 
-- **Captura:** área (tela congelada), tela inteira, janela, área anterior, timer, rolagem vertical e horizontal com prévia, OCR com QR code e links, ícones da mesa, papel de parede personalizado.
-- **Gravação:** vídeo e GIF, áudio do sistema, microfone e câmera à escolha, cliques e teclas, cursor opcional, barra de opções, contagem, pausa e reinício, esconder o cursor parado, Studio (zoom automático), aviso de disco cheio, recuperação de gravação interrompida.
-- **Editor de imagem:** ferramentas de anotação, cortar e redimensionar, fundos e presets (e fundo automático), minhas cores, duplicar, imprimir, várias imagens na mesma tela (⌘I, ⇧⌘I), tela de desenho que cresce sozinha, projeto `.printou`.
-- **Editor de vídeo:** cortar início e fim, dividir e remover trechos, resolução, sem áudio, MP4/GIF, quadro atual como imagem.
-- **Outros:** tela de boas-vindas (permissão, atalhos, abrir ao iniciar, pasta de salvar), janela de instalação do DMG, acesso rápido com Quick Look e menu de contexto, histórico com busca, imagens fixadas (travar, opacidade, cantos), API por URL, atalhos do macOS (⇧⌘3/4/5) opcionais.
+- **Capture** — Select an area on a frozen screen, the full screen, a window or the previous area. Use a timer, preview vertical and horizontal scrolling captures, copy text with OCR, scan QR codes and detect links. Hide desktop icons and choose a custom wallpaper.
+- **Recording** — Record videos or GIFs with optional system audio, microphone, camera, clicks, keystrokes and cursor. Set a countdown, pause, restart, hide an idle cursor or use Studio auto zoom. Printou warns you about low disk space and recovers interrupted recordings.
+- **Image editor** — Annotate, crop, resize, apply backgrounds and presets, save colors, duplicate objects and print. Add multiple images to a growing canvas with ⌘I and ⇧⌘I. Save an editable `.printou` project.
+- **Video editor** — Trim, split and remove segments, change resolution, mute audio, export MP4 or GIF and save the current frame as an image.
+- **Language** — Follow the system language or choose English or Brazilian Portuguese in Settings.
+- **Setup** — Use the bilingual DMG guide and the welcome screen to grant permissions, learn shortcuts, configure launch at login and choose a save folder.
+- **Workflow** — Use Quick Access with Quick Look and context menus, search capture history, pin images with adjustable opacity and corners, lock them, automate actions with the URL API or take over macOS shortcuts ⇧⌘3, ⇧⌘4 and ⇧⌘5.
 
-## Fora do escopo
+## Out of scope
 
-Nuvem e links compartilháveis, contas e integrações com apps de terceiros.
+Cloud storage, shareable links, accounts and third-party app integrations.
