@@ -171,8 +171,15 @@ final class SelectionSession {
         }
     }
 
+    /// Só o `--selftest-ui` liga: o próximo pedido de frente não é feito, como se o macOS o recusasse.
+    nonisolated(unsafe) static var skipNextActivation = false
+
     private func takeFocus() {
         guard continuation != nil else { return }
+        if Self.skipNextActivation {
+            Self.skipNextActivation = false
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         let mouseScreen = NSScreen.withMouse()
         if let index = snapshots.firstIndex(where: { $0.screen == mouseScreen }) {
@@ -280,6 +287,16 @@ final class SelectionView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    /// Pedidos de redesenho desde a criação; o autoteste confere que mover o mouse não pede nenhum.
+    private(set) var redrawRequests = 0
+    override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set {
+            if newValue { redrawRequests += 1 } // o pedido, mesmo sem janela (aí `needsDisplay` lê sempre `false`)
+            super.needsDisplay = newValue
+        }
+    }
 
     /// Sem nada a marcar, a película uniforme vai como cor da camada: nada de desenhar e enviar uma imagem
     /// do tamanho da tela no primeiro quadro, o trecho mais caro de abrir o seletor. Com seleção, janela ou tela
@@ -488,7 +505,7 @@ final class SelectionView: NSView {
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.9).cgColor)
             ctx.setLineWidth(1)
             ctx.stroke(sel.insetBy(dx: -0.5, dy: -0.5))
-            let label = "\(Int((sel.width * snap.scale).rounded())) × \(Int((sel.height * snap.scale).rounded()))"
+            let label = sizeLabel ?? ""
             var origin = CGPoint(x: sel.maxX + 8, y: sel.maxY + 8)
             if origin.y + 26 > bounds.maxY { origin.y = sel.maxY - 30 }
             if origin.x + 110 > bounds.maxX { origin.x = sel.maxX - 118 }
@@ -497,6 +514,12 @@ final class SelectionView: NSView {
             ctx.setFillColor(NSColor.black.withAlphaComponent(session.freeze ? 0.08 : 0.2).cgColor)
             ctx.fill(bounds)
         }
+    }
+
+    /// Rótulo do tamanho da seleção em pixels, `<largura> × <altura>`; `nil` sem seleção.
+    var sizeLabel: String? {
+        guard let sel = selection, sel.width > 0, sel.height > 0 else { return nil }
+        return "\(Int((sel.width * snap.scale).rounded())) × \(Int((sel.height * snap.scale).rounded()))"
     }
 
     private func drawLabel(_ text: String, at point: CGPoint, centered: Bool) {

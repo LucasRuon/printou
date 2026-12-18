@@ -647,6 +647,10 @@ enum SelfTestUI {
             expect(ms <= 300, "seletor em todas as telas em \(ms) ms (limite 300)")
             expect(shortcutPresses == 1, "a ação dispara 1 vez: \(shortcutPresses)")
             try await expectOneReady("atalho", since: before)
+            // O `ms` do log conta do instante do atalho: fica perto do relógio do teste, que começa antes de postá-lo.
+            if let logged = try readyLines(since: before, "atalho").first?.ms {
+                expect(logged <= ms + 5 && logged >= ms - 60, "log ms=\(logged) perto do teste \(ms) ms (entre \(ms - 60) e \(ms + 5))")
+            }
             print("NOTA  atalho a frio: \(ms) ms — \(((try? logLines("captura-etapas")) ?? []).suffix(2).joined(separator: " · "))")
             try await closeSelector("atalho")
         }
@@ -728,6 +732,7 @@ enum SelfTestUI {
                 try await pause(16)
                 postSystemMouse(.leftMouseUp, b)
             }
+            var recovered = 0
             for otherApp in [true, false] {
                 let name = otherApp ? "com outro app ativo" : "com o Printou ativo"
                 if otherApp { try await goToOtherApp() } else { try await activate() }
@@ -738,7 +743,9 @@ enum SelfTestUI {
                 _ = try await waitTimed("\(name): o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
                 try await systemDrag() // no mesmo instante em que o seletor aparece
                 try await pause(300)
+                print("NOTA  \(name): \(overlays.isEmpty ? "o arraste cedo foi recebido" : "o arraste cedo se perdeu e o seletor seguiu aberto")")
                 if !overlays.isEmpty {
+                    recovered += 1
                     // O clique chegou antes de o sistema registrar o seletor: ele continua utilizável.
                     expect(overlays.count == NSScreen.screens.count, "\(name): o seletor continua em todas as telas")
                     expect(NSApp.isActive, "\(name): o Printou volta a ficar ativo")
@@ -750,6 +757,7 @@ enum SelfTestUI {
                 try await expectCaptureOfDrag(mouse, on: screen, name)
                 removeCaptures()
             }
+            expect(recovered >= 1, "o caso do clique antes de o sistema registrar o seletor rodou: \(recovered) de 2")
         }
 
         await test("seletor: cursor em cruz desde o início") {
@@ -760,9 +768,18 @@ enum SelfTestUI {
             let mouse = NSEvent.mouseLocation
             pressGlobal(kVK_F19)
             _ = try await waitTimed("o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
+            // O cursor que aparece na tela (`currentSystem`), não só o último que este processo definiu.
+            @MainActor func systemCross(_ when: String) {
+                let cross = NSCursor.crosshair
+                guard let shown = NSCursor.currentSystem else { return expect(false, "\(when): sem cursor do sistema") }
+                expect(shown.hotSpot == cross.hotSpot && shown.image.size == cross.image.size,
+                       "\(when): na tela ponto \(shown.hotSpot) tamanho \(shown.image.size); cruz \(cross.hotSpot) \(cross.image.size)")
+            }
             expect(NSCursor.current == NSCursor.crosshair, "cursor no primeiro quadro: \(NSCursor.current)")
+            systemCross("cursor na tela no primeiro quadro")
             try await pause(300) // a ativação chega sem movimento do mouse
             expect(NSCursor.current == NSCursor.crosshair, "cursor depois da ativação: \(NSCursor.current)")
+            systemCross("cursor na tela depois da ativação")
             expect(NSEvent.mouseLocation == mouse, "o mouse não se moveu durante o teste")
             try await closeSelector("cursor")
         }
@@ -790,6 +807,42 @@ enum SelfTestUI {
                                                 "área sobre a janela")
             let (r, g, b) = pixel(image, image.width / 2, image.height / 2)
             expect(r > 200 && g < 80 && b > 200, "a captura saiu magenta, de antes do seletor: \(r),\(g),\(b)")
+        }
+
+        await test("seletor: pede a frente de novo quando o macOS recusa") {
+            try registerShortcut()
+            defer {
+                HotKeyCenter.shared.unregister(id: shortcutID)
+                SelectionSession.skipNextActivation = false
+            }
+            try await goToOtherApp()
+            SelectionSession.skipNextActivation = true // o primeiro pedido de frente não sai, como uma recusa do macOS
+            let start = ProcessInfo.processInfo.systemUptime
+            pressGlobal(kVK_F19)
+            _ = try await waitTimed("o atalho abre o seletor", since: start) { overlays.count == NSScreen.screens.count }
+            expect(!SelectionSession.skipNextActivation, "o primeiro pedido de frente foi o recusado")
+            let ms = try await waitTimed("o seletor fica com o teclado", since: start) { NSApp.isActive && NSApp.keyWindow is OverlayWindow }
+            expect(ms <= 700, "Printou na frente e seletor com o teclado em \(ms) ms (limite 700)")
+            try await closeSelector("frente de novo")
+            try await pause(300)
+            expect(captures.isEmpty, "Esc: zero capturas, vieram \(captures.count)")
+        }
+
+        await test("seletor: atalho repetido aceita o arraste") {
+            try registerShortcut()
+            defer { HotKeyCenter.shared.unregister(id: shortcutID) }
+            guard let screen = NSScreen.screens.first else { throw Problem("nenhuma tela") }
+            pressGlobal(kVK_F19)
+            try await pause(10)
+            pressGlobal(kVK_F19)
+            try await wait("o atalho abre o seletor") { overlays.count == NSScreen.screens.count }
+            try await pause(300)
+            expect(overlays.count == NSScreen.screens.count, "1 seletor por monitor: \(overlays.count)")
+            let area = CGRect(x: 140, y: 160, width: 200, height: 150)
+            try await selectArea(area, on: screen)
+            try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
+                                    "arraste depois do atalho repetido")
+            removeCaptures()
         }
 
         await test("seletor: película parada e retângulo no arraste") {
@@ -1383,6 +1436,8 @@ enum SelfTestUI {
         expect(captures.count == 1, "\(what): 1 imagem, vieram \(captures.count)")
         guard let image = captures.first.flatMap(readImage) else { throw Problem("\(what): imagem ilegível") }
         guard let drag = mouse.lastDrag else { throw Problem("\(what): nenhum pressionar e soltar chegou ao seletor — \(mouse.summary)") }
+        // O arraste entregue é o pedido (213 × 141 pt), com o desvio dos eventos simulados (até 4 pt visto nas rodadas).
+        expect(abs(drag.width - 213) <= 6 && abs(drag.height - 141) <= 6, "\(what): arraste entregue \(drag.size) pt, pedido 213 × 141 pt (±6)")
         let got = CGSize(width: image.pixelSize.width / screen.backingScaleFactor, height: image.pixelSize.height / screen.backingScaleFactor)
         expect(got == drag.integral.size,
                "\(what): captura \(got) pt, arraste entregue ao seletor \(drag) pt (inteiro: \(drag.integral.size)) — \(mouse.summary)")

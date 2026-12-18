@@ -42,24 +42,36 @@ enum SelfTest {
     /// C14: a etapa de fotos do seletor, com monitores simulados no lugar do ScreenCaptureKit.
     private static func testParallelPhotos() {
         let monitors = ["monitor 1", "monitor 2"]
-        let sema = DispatchSemaphore(value: 0)
-        var outcome: (photos: [String], ms: Double)?
-        var failure = ""
-        Task.detached {
-            defer { sema.signal() }
-            let start = ProcessInfo.processInfo.systemUptime
-            do {
-                let photos = try await ScreenCapture.concurrently(monitors) { monitor in
-                    try await Task.sleep(for: .milliseconds(150))
-                    return "foto do \(monitor)"
-                }
-                outcome = (photos, (ProcessInfo.processInfo.systemUptime - start) * 1000)
-            } catch { failure = error.localizedDescription }
+        /// Fotos simuladas: cada monitor leva `delays[i]` ms.
+        func run(_ delays: [Int]) -> (outcome: (photos: [String], ms: Double)?, failure: String) {
+            let sema = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var outcome: (photos: [String], ms: Double)?
+            nonisolated(unsafe) var failure = ""
+            let pairs = Array(zip(monitors, delays))
+            Task.detached {
+                defer { sema.signal() }
+                let start = ProcessInfo.processInfo.systemUptime
+                do {
+                    let photos = try await ScreenCapture.concurrently(pairs.map { $0.0 + "|" + String($0.1) }) { item in
+                        let parts = item.split(separator: "|")
+                        try await Task.sleep(for: .milliseconds(Int(parts[1])!))
+                        return "foto do \(parts[0])"
+                    }
+                    outcome = (photos, (ProcessInfo.processInfo.systemUptime - start) * 1000)
+                } catch { failure = error.localizedDescription }
+            }
+            sema.wait()
+            return (outcome, failure)
         }
-        sema.wait()
         let expected = monitors.map { "foto do \($0)" }
-        check(outcome.map { $0.ms < 250 && $0.photos == expected } ?? false, "seletor: fotos dos monitores em paralelo",
-              outcome.map { String(format: "%.0f ms, %@", $0.ms, $0.photos.joined(separator: ", ")) } ?? failure)
+        let equal = run([150, 150])
+        // O primeiro monitor termina por último: juntar na ordem de chegada trocaria as fotos.
+        let reversed = run([200, 50])
+        let ok = (equal.outcome.map { $0.ms < 250 && $0.photos == expected } ?? false)
+            && (reversed.outcome.map { $0.photos == expected } ?? false)
+        check(ok, "seletor: fotos dos monitores em paralelo",
+              (equal.outcome.map { String(format: "%.0f ms, %@", $0.ms, $0.photos.joined(separator: ", ")) } ?? equal.failure)
+              + " · invertido: " + (reversed.outcome.map { $0.photos.joined(separator: ", ") } ?? reversed.failure))
     }
 
     /// C9–C11: imagens sintéticas, sem janela, captura de tela ou eventos globais.
@@ -124,6 +136,7 @@ enum SelfTest {
         let outside = render(nil, dim: 0.42)
         var c9 = uniform != nil && outside != nil
         var c10 = true
+        var c10Detail = ""
         var baseline: [UInt8]?
         for purpose in purposes {
             let v = view(purpose)
@@ -131,9 +144,15 @@ enum SelfTest {
             let before = render(v)
             c9 = c9 && before != nil && before == uniform
             if purpose == .screenshot { baseline = before }
-            v.needsDisplay = false
+            // `needsDisplay` não serve de medida (sem janela lê sempre `false`; numa janela, fica `true`): conta os pedidos.
+            let counted = v.redrawRequests
+            v.needsDisplay = true
+            let measurable = v.redrawRequests == counted + 1 // o contador vê um pedido
+            let beforeMove = v.redrawRequests
             v.mouseMoved(with: event(.mouseMoved, CGPoint(x: center.x - 90, y: center.y - 70), v))
-            c10 = c10 && !v.needsDisplay && render(v) == before
+            let redraws = v.redrawRequests != beforeMove
+            if !measurable || redraws { c10Detail = "\(purpose): pedido lido=\(measurable), redesenho ao mover=\(redraws)" }
+            c10 = c10 && measurable && !redraws && render(v) == before
             let selection = CGRect(x: center.x - 200, y: center.y - 150, width: 200, height: 150)
             v.mouseDown(with: event(.leftMouseDown, selection.origin, v))
             v.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: selection.maxX, y: selection.maxY), v))
@@ -154,10 +173,11 @@ enum SelfTest {
                     if selection.insetBy(dx: 2, dy: 2).contains(point), !equalOutside { interiorChanged = true }
                 }
             }
-            c9 = c9 && labelChanged && interiorChanged && dragging != uniform
+            let expectedLabel = "\(Int((selection.width * snap.scale).rounded())) × \(Int((selection.height * snap.scale).rounded()))"
+            c9 = c9 && labelChanged && interiorChanged && dragging != uniform && v.sizeLabel == expectedLabel
         }
         check(c9, names[0])
-        check(c10, names[1])
+        check(c10, names[1], c10Detail)
         let defaults = UserDefaults.standard
         let keys = ["crosshair", "magnifier", "showCoordinates"]
         let previous = keys.map { defaults.object(forKey: $0) }
