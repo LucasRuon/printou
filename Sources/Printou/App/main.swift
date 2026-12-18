@@ -9,7 +9,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--selftest") {
 }
 
 MainActor.assumeIsolated {
-    let app = PrintouApplication.shared // o teste com interface usa este mesmo app
+    let app = PrintouApplication.shared // the UI tests use the same application
     if CommandLine.arguments.contains("--selftest-ui") { SelfTestUI.run(app) }
     let delegate = AppDelegate()
     app.delegate = delegate

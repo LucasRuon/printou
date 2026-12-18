@@ -1,6 +1,6 @@
 import Foundation
 
-/// Um pedaço da gravação entre dois cortes. Os pedaços cobrem o vídeo inteiro, sem sobrar nem faltar tempo.
+/// Segments between cuts cover the original recording without gaps or overlap.
 struct TimelinePiece: Identifiable, Equatable {
     var id = UUID()
     var start: Double
@@ -10,10 +10,10 @@ struct TimelinePiece: Identifiable, Equatable {
     var duration: Double { end - start }
 }
 
-/// Linha do tempo de cortes do editor de vídeo: divide no cursor, remove e restaura pedaços.
-/// Os tempos são sempre os do vídeo original.
+/// Split at the playhead, remove segments or restore them.
+/// All times refer to the original video.
 struct EditTimeline: Equatable {
-    /// Pedaço mínimo que uma divisão pode deixar de cada lado.
+    /// Minimum duration on either side of a split.
     static let minimumPiece = 0.15
 
     private(set) var pieces: [TimelinePiece]
@@ -32,7 +32,7 @@ struct EditTimeline: Equatable {
 
     func piece(id: UUID?) -> TimelinePiece? { pieces.first { $0.id == id } }
 
-    /// Divide o pedaço que contém `t`. Devolve o pedaço da direita, ou `nil` se `t` está perto demais de uma borda.
+    /// Return the right-hand segment after splitting at t, or nil too close to an edge.
     @discardableResult
     mutating func split(at t: Double) -> UUID? {
         guard let i = pieces.firstIndex(where: { t > $0.start + Self.minimumPiece && t < $0.end - Self.minimumPiece }) else { return nil }
@@ -52,10 +52,10 @@ struct EditTimeline: Equatable {
         for i in pieces.indices { pieces[i].removed = false }
     }
 
-    /// Volta a um vídeo inteiro, sem divisões.
+    /// Restore the original uncut video.
     mutating func reset() { self = EditTimeline(duration: duration) }
 
-    /// Trechos que ficam no vídeo final, dentro de `window` (o corte de início e fim). Trechos vizinhos viram um só.
+    /// Merge adjacent retained segments within the trim window.
     func keptRanges(in window: ClosedRange<Double>? = nil) -> [ClosedRange<Double>] {
         var result: [ClosedRange<Double>] = []
         for p in pieces where !p.removed {
@@ -70,7 +70,7 @@ struct EditTimeline: Equatable {
         return result
     }
 
-    /// Se `t` cai num pedaço removido, o instante em que a reprodução deve pular (o fim desse pedaço, ou dos vizinhos removidos).
+    /// If t falls inside a removed span, skip to the end of the contiguous removed segments.
     func skipTarget(from t: Double) -> Double? {
         guard let p = piece(at: t), p.removed else { return nil }
         var end = p.end
@@ -82,11 +82,11 @@ struct EditTimeline: Equatable {
     }
 }
 
-// MARK: Zoom e eventos depois dos cortes
+// MARK: Zoom and events after cuts
 
 extension Array where Element == ZoomSegment {
-    /// Leva os zooms (tempo do vídeo original) para o vídeo final, que só tem os trechos `ranges` emendados.
-    /// Um zoom que atravessa um corte continua como um só.
+    /// Map zooms from original time to the retained ranges of the final video.
+    /// Keep a zoom spanning a cut as one continuous zoom.
     func remapped(keeping ranges: [ClosedRange<Double>]) -> [ZoomSegment] {
         var result: [ZoomSegment] = []
         var offset = 0.0

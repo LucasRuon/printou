@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Compila o Printou, monta o .app, assina e (opcional) instala em /Applications.
+# Build and sign Printou.app, then optionally install it in /Applications.
 #   ./scripts/build.sh            → build/Printou.app
-#   ./scripts/build.sh --install  → também copia para /Applications e abre
+#   ./scripts/build.sh --install  → also copy to /Applications and launch
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,6 +12,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --arch arm64 --show-bin-path)/Printou" "$APP/Contents/MacOS/Printou"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 
 if [ ! -f Resources/AppIcon.icns ]; then
   TMP="$(mktemp -d)"
@@ -21,10 +22,10 @@ if [ ! -f Resources/AppIcon.icns ]; then
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# Uma identidade estável mantém a permissão de Gravação de Tela entre builds.
+# A stable signing identity preserves Screen Recording permission across builds.
 IDENTITY="${PRINTOU_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Developer ID Application/{print $2; exit}')}"
 codesign --force --options runtime --entitlements Resources/Printou.entitlements --sign "${IDENTITY:--}" "$APP"
-echo "Assinado com: ${IDENTITY:-ad-hoc}"
+echo "Signed with: ${IDENTITY:-ad-hoc}"
 codesign --verify --strict "$APP" && echo "OK: $APP"
 
 if [ "${1:-}" = "--install" ]; then
@@ -32,5 +33,5 @@ if [ "${1:-}" = "--install" ]; then
   rm -rf /Applications/Printou.app
   cp -R "$APP" /Applications/Printou.app
   open /Applications/Printou.app
-  echo "Instalado em /Applications/Printou.app"
+  echo "Installed in /Applications/Printou.app"
 fi

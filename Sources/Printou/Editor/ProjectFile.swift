@@ -2,11 +2,11 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension UTType {
-    /// Projeto editável do Printou (imagem + anotações).
+    /// Editable Printou project with image and annotations.
     static let printouProject = UTType(exportedAs: "app.printou.project", conformingTo: .data)
 }
 
-/// Arquivo `.printou`: a imagem original e tudo o que foi desenhado, para editar depois.
+/// A .printou file preserves the original image and drawing objects for later editing.
 struct PrintouProject: Codable {
     struct Item: Codable {
         var kind: String
@@ -57,7 +57,7 @@ struct PrintouProject: Codable {
         try JSONDecoder().decode(PrintouProject.self, from: Data(contentsOf: url))
     }
 
-    /// Recria o documento do editor.
+    /// Rebuild the editor document.
     @MainActor
     func makeDocument() -> EditorDocument? {
         guard let src = CGImageSourceCreateWithData(image as CFData, nil),

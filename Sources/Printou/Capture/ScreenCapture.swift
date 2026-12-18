@@ -4,13 +4,13 @@ import ScreenCaptureKit
 struct ScreenSnapshot {
     let screen: NSScreen
     let image: CGImage
-    /// Pixels por ponto desta imagem.
+    /// Pixels per point.
     var scale: CGFloat { CGFloat(image.width) / screen.frame.width }
 }
 
 struct WindowInfo {
     let id: CGWindowID
-    let frame: CGRect // coordenadas globais do Quartz
+    let frame: CGRect // global Quartz coordinates
     let ownerName: String
     let title: String
     let isPanel: Bool
@@ -24,9 +24,9 @@ struct WindowInfo {
     }
 }
 
-/// A mesma foto também serve a Área e Janela. Só desenhamos o cursor ao confirmar tela inteira.
+/// Reuse this snapshot for areas and windows. Draw the pointer only on full-screen confirmation.
 struct CaptureCursor {
-    let position: CGPoint // Quartz global
+    let position: CGPoint // global Quartz coordinates
     let hotSpot: CGPoint
     let size: CGSize
     let image: CGImage
@@ -46,17 +46,17 @@ enum CaptureError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .displayNotFound: "Não encontrei o monitor para capturar."
-        case .windowNotFound: "A janela não está mais disponível."
-        case .cropFailed: "Não foi possível recortar a imagem."
-        case .controlsUnavailable: "Não foi possível ocultar os controles da rolagem."
-        case .simulated: "Falha simulada ao fotografar as telas."
+        case .displayNotFound: String(localized: "Couldn’t find the display to capture.")
+        case .windowNotFound: String(localized: "The window is no longer available.")
+        case .cropFailed: String(localized: "Couldn’t crop the image.")
+        case .controlsUnavailable: String(localized: "Couldn’t hide the scrolling controls.")
+        case .simulated: String(localized: "Simulated display capture failure.")
         }
     }
 }
 
 enum ScreenCapture {
-    /// Exceções ao filtro próprio da gravação (ex.: a capa dos ícones da mesa).
+    /// Exceptions to recording exclusions, e.g. the desktop icon cover.
     nonisolated(unsafe) static var includedWindowIDs: Set<CGWindowID> = []
 
     static func content() async throws -> SCShareableContent {
@@ -67,7 +67,7 @@ enum ScreenCapture {
         content.displays.first { $0.displayID == screen.displayID }
     }
 
-    /// Não costurar um quadro antes de o sistema permitir excluir todos os controles da rolagem.
+    /// Wait until all scrolling controls can be excluded before stitching another frame.
     static func exclusions<Window>(in windows: [Window], controls: Set<CGWindowID>,
                                    id: KeyPath<Window, CGWindowID>) -> [Window]? {
         if controls.isEmpty { return [] }
@@ -75,7 +75,7 @@ enum ScreenCapture {
         return excluded.count == controls.count ? excluded : nil
     }
 
-    /// Foto de um monitor. `sourceRect` está em pontos, com origem no topo esquerdo do monitor.
+    /// Capture a display. The source rect uses points relative to its top-left corner.
     static func snapshot(screen: NSScreen, content: SCShareableContent, sourceRect: CGRect? = nil,
                          showsCursor: Bool = false, excluding: Set<CGWindowID> = []) async throws -> CGImage {
         guard let display = display(for: screen, in: content) else { throw CaptureError.displayNotFound }
@@ -95,21 +95,21 @@ enum ScreenCapture {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    /// Só o `--selftest-ui` liga: a próxima foto do seletor falha como um erro do ScreenCaptureKit.
+    /// UI tests can simulate a ScreenCaptureKit failure on the next selector snapshot.
     nonisolated(unsafe) static var failNextPreparation = false
 
-    /// Uma foto por monitor, todas ao mesmo tempo, na ordem de `screens`.
+    /// Take one snapshot per display concurrently, preserving the order of `screens`.
     static func snapshotAll(screens: [NSScreen], content: SCShareableContent) async throws -> [ScreenSnapshot] {
         if failNextPreparation {
             failNextPreparation = false
             throw CaptureError.simulated
         }
-        nonisolated(unsafe) let list = screens // a foto só lê o número do monitor, como antes
+        nonisolated(unsafe) let list = screens // the snapshot only needs the display number
         let images = try await concurrently(list.indices) { i in try await snapshot(screen: list[i], content: content) }
         return zip(screens, images).map { ScreenSnapshot(screen: $0, image: $1) }
     }
 
-    /// Roda `operation` em todos os itens ao mesmo tempo e devolve os resultados na ordem dos itens.
+    /// Run the operation concurrently, preserving input order in the results.
     static func concurrently<Items: Collection, Result: Sendable>(
         _ items: Items, _ operation: @escaping @Sendable (Items.Element) async throws -> Result
     ) async throws -> [Result] where Items.Element: Sendable {
@@ -128,7 +128,7 @@ enum ScreenCapture {
         guard freeze else { return try await live(rect) }
         let scale = CGFloat(initial.width) / frame.width
         if let rect {
-            // A subimagem do Core Graphics mantém o monitor inteiro vivo enquanto existir.
+            // A Core Graphics subimage would retain the entire display snapshot.
             guard !rect.isEmpty, let crop = initial.cropping(to: rect.scaled(scale).integral),
                   let space = crop.colorSpace,
                   let ctx = CGContext(data: nil, width: crop.width, height: crop.height,
@@ -150,7 +150,7 @@ enum ScreenCapture {
         return image
     }
 
-    /// Captura só a janela (mesmo se estiver coberta), com ou sem sombra.
+    /// Capture a single window even if obscured, optionally including its shadow.
     static func windowImage(id: CGWindowID, content: SCShareableContent, shadow: Bool) async throws -> (CGImage, CGFloat) {
         guard let window = content.windows.first(where: { $0.windowID == id }) else { throw CaptureError.windowNotFound }
         let filter = SCContentFilter(desktopIndependentWindow: window)
@@ -167,7 +167,7 @@ enum ScreenCapture {
         return (image, scale)
     }
 
-    /// Janelas visíveis, da frente para trás (ordem do Quartz).
+    /// Visible windows in front-to-back Quartz order.
     @MainActor
     static func onScreenWindows(in content: SCShareableContent) -> [WindowInfo] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)

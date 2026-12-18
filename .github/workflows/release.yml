@@ -1,8 +1,7 @@
 name: Release
 
-# Pull requests: autoteste, DMG de teste e falha quando o DMG muda sem versão nova.
-# Push na main: quando a versão ainda não tem release, gera o DMG e publica a release
-# com o DMG, o .sha256 e o install.sh.
+# Pull requests test the app, build the DMG and enforce version bumps.
+# A new version on main publishes the DMG, its SHA-256 checksum and install.sh.
 
 on:
   push:
@@ -21,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    # Mesmo Xcode usado localmente; a imagem macos-26 (Swift 6.3) derrubou o compilador no Prancheta.
+    # Match local Xcode. The macos-26 image (Swift 6.3) crashed the compiler on Prancheta.
     runs-on: xcode-27
     timeout-minutes: 30
     outputs:
@@ -33,7 +32,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Planejar a release
+      - name: Plan release
         id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -46,45 +45,42 @@ jobs:
             scripts/release-plan.sh HEAD
           fi
 
-      - name: Escolher o Xcode mais novo
+      - name: Select latest Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n 1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
           swift --version
 
-      - name: Testes dos scripts de release
+      - name: Check translations
+        run: bash Tests/strings-check.sh
+
+      - name: Test release scripts
         run: bash Tests/release-tests.sh
 
-      - name: Autoteste
+      - name: Run self-test
         run: |
           swift build
           log="$RUNNER_TEMP/selftest.log"
-          .build/debug/Printou --selftest "$RUNNER_TEMP/printou-selftest" 2>&1 | tee "$log" || true
-          # O OCR do Vision não roda na máquina virtual do runner (CRImageReaderError 9);
-          # só essa falha é tolerada. Qualquer outra, ou o autoteste sem resultado, reprova.
-          grep -q '^RESULTADO: ' "$log" || { echo "::error::O autoteste terminou sem RESULTADO."; exit 1; }
-          if grep '^FAIL ' "$log" | grep -v '^FAIL  OCR em português — .*CRImageReaderError error 9'; then
-            echo "::error::O autoteste falhou."; exit 1
-          fi
-          if grep -q '^FAIL ' "$log"; then
-            echo "::warning::OCR em português não roda na VM do runner; conferido só localmente."
-          fi
+          status=0
+          .build/debug/Printou --selftest "$RUNNER_TEMP/printou-selftest" > "$log" 2>&1 || status=$?
+          cat "$log"
+          bash scripts/check-selftest.sh "$log" "$status"
 
-      - name: Gerar o DMG
+      - name: Build DMG
         env:
-          PRINTOU_EXIGIR_DMG_ESTILIZADO: ${{ steps.plan.outputs.publish == 'true' && '1' || '' }}
+          PRINTOU_REQUIRE_STYLED_DMG: ${{ steps.plan.outputs.publish == 'true' && '1' || '' }}
         run: ./scripts/make-dmg.sh
 
-      - name: Conferir o build da release
+      - name: Verify release build
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
           app=build/Printou.app
           built=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
-          [ "$built" = "$VERSION" ] || { echo "::error::Versão gerada $built difere de $VERSION."; exit 1; }
+          [ "$built" = "$VERSION" ] || { echo "::error::Built version $built differs from $VERSION."; exit 1; }
           if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q get-task-allow; then
-            echo "::error::O app saiu com get-task-allow; não publicar."; exit 1
+            echo "::error::Cannot publish an app with get-task-allow."; exit 1
           fi
           codesign --verify --strict "$app"
           (cd build && shasum -a 256 -c "Printou-$VERSION.dmg.sha256")
@@ -122,10 +118,10 @@ jobs:
           name: dmg
           path: dist
 
-      - name: Publicar a release
+      - name: Publish release
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::A release $TAG já existe; não mexo nela."
+            echo "::error::Release $TAG already exists. Leaving it unchanged."
             exit 1
           fi
           dmg=$(find dist -name "Printou-$VERSION.dmg")
@@ -137,7 +133,7 @@ jobs:
           gh release create "$TAG" "$dmg" "$dmg.sha256" "$installer" --target "$GITHUB_SHA" \
             --title "Printou $VERSION" --notes-file notes.md --latest
 
-      - name: Conferir a release publicada
+      - name: Verify published release
         run: |
           [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG" ]
           mkdir check

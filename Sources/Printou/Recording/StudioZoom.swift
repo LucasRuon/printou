@@ -2,41 +2,41 @@
 import CoreImage
 import Foundation
 
-/// Um trecho de zoom na linha do tempo do vídeo.
+/// A zoom segment on the video timeline.
 struct ZoomSegment: Codable, Identifiable, Equatable {
     var id = UUID()
     var start: Double
     var end: Double
     var scale: Double = 2
-    /// Segue o cursor; se falso, fica parado em `focus`.
+    /// Follow the pointer or stay at the fixed focus point.
     var followCursor = true
-    var focus = CGPoint(x: 0.5, y: 0.5) // normalizado, topo esquerdo
+    var focus = CGPoint(x: 0.5, y: 0.5) // normalized from the top left
 
     var duration: Double { end - start }
 }
 
-/// Parâmetros do zoom (ajustados a partir do estudo do CleanShot, ver docs/engenharia-reversa.md).
+/// Zoom timing, scale and tracking parameters.
 enum StudioTuning {
-    static var transition: Double = 0.6 // segundos para entrar/sair do zoom
+    static var transition: Double = 0.6 // seconds to zoom in or out
     static var minSegment: Double = 1.5
     static var maxSegment: Double = 8
     static var mergeGap: Double = 1.2
-    static var clickLead: Double = 0.5 // começa antes do clique
-    static var clickTail: Double = 1.8 // fica depois do clique
+    static var clickLead: Double = 0.5 // start before the click
+    static var clickTail: Double = 1.8 // linger after the click
     static var normalZoom: Double = 2
     static var typingZoom: Double = 1.6
-    /// Mola criticamente amortecida para seguir o cursor (quanto maior, mais rápido).
+    /// Critically damped spring for pointer tracking. Higher values follow faster.
     static var followStiffness: Double = 7
 }
 
-/// Gera os trechos de zoom a partir dos cliques e da digitação gravados.
+/// Generate zooms from recorded clicks and typing.
 enum SmartZoomAnalyzer {
     static func segments(for events: StudioEvents, duration: Double) -> [ZoomSegment] {
         var windows: [(start: Double, end: Double, scale: Double, points: [CGPoint])] = []
         for c in events.clicks where !c.right {
             windows.append((c.t - StudioTuning.clickLead, c.t + StudioTuning.clickTail, StudioTuning.normalZoom, [CGPoint(x: c.x, y: c.y)]))
         }
-        // Digitação: rajadas de teclas com menos de 1 s entre elas.
+        // Group keystrokes less than a second apart into bursts.
         var burst: [Double] = []
         func flush() {
             guard burst.count >= 3, let first = burst.first, let last = burst.last else { burst = []; return }
@@ -78,7 +78,7 @@ enum SmartZoomAnalyzer {
     }
 }
 
-/// Caminho da "câmera" (zoom e centro) calculado quadro a quadro.
+/// Compute zoom and center for each frame.
 struct CameraPath: Sendable {
     struct Frame: Sendable { var zoom: Double; var center: CGPoint }
     let fps: Double
@@ -95,7 +95,7 @@ struct CameraPath: Sendable {
         let k = StudioTuning.followStiffness
         for i in 0..<count {
             let t = Double(i) * dt
-            // Nível de zoom com entrada e saída suaves.
+            // Ease into and out of each zoom.
             var zoom = 1.0
             var target = CGPoint(x: 0.5, y: 0.5)
             for s in segments where t >= s.start - StudioTuning.transition && t <= s.end + StudioTuning.transition {
@@ -108,7 +108,7 @@ struct CameraPath: Sendable {
                     target = s.followCursor ? (events?.position(at: t) ?? s.focus) : s.focus
                 }
             }
-            // Mola criticamente amortecida: segue sem tremer.
+            // Use critical damping to follow without jitter.
             let ax = k * k * (target.x - center.x) - 2 * k * velocity.x
             let ay = k * k * (target.y - center.y) - 2 * k * velocity.y
             velocity.x += ax * dt
@@ -126,7 +126,7 @@ struct CameraPath: Sendable {
         return frames[i]
     }
 
-    /// Retângulo visível (normalizado, topo esquerdo), mantido dentro do quadro.
+    /// Keep the normalized top-left viewport within the frame.
     func visibleRect(at t: Double) -> CGRect {
         let f = frame(at: t)
         let w = 1 / f.zoom, h = 1 / f.zoom
@@ -141,7 +141,7 @@ private func smoothstep(_ x: Double) -> Double {
     return t * t * (3 - 2 * t)
 }
 
-// MARK: - Renderização (pré-visualização e exportação)
+// MARK: - Rendering for preview and export
 
 final class StudioInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange
@@ -187,7 +187,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing, @unchecked Sendable 
             let w = CGFloat(CVPixelBufferGetWidth(source)), h = CGFloat(CVPixelBufferGetHeight(source))
             var image = CIImage(cvPixelBuffer: source)
             if rect.width < 0.999 {
-                // CIImage tem origem embaixo à esquerda: converte o Y.
+                // Flip Y for CIImage's bottom-left origin.
                 let crop = CGRect(x: rect.minX * w, y: (1 - rect.maxY) * h, width: rect.width * w, height: rect.height * h)
                 image = image.cropped(to: crop)
                     .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
@@ -202,7 +202,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing, @unchecked Sendable 
 }
 
 enum StudioRender {
-    /// Composição de vídeo com o zoom aplicado (serve para tocar e para exportar).
+    /// Apply zoom to the composition for playback and export.
     static func videoComposition(for asset: AVAsset, segments: [ZoomSegment], events: StudioEvents?) async throws -> AVVideoComposition? {
         guard !segments.isEmpty, let track = try await asset.loadTracks(withMediaType: .video).first else { return nil }
         let duration = try await asset.load(.duration)
@@ -220,7 +220,7 @@ enum StudioRender {
 }
 
 extension StudioEvents {
-    /// Desloca os tempos (para quando o vídeo é cortado e passa a começar em `offset`).
+    /// Shift times for a trimmed video starting at offset.
     func shifted(by offset: Double) -> StudioEvents {
         var e = self
         e.moves = moves.map { .init(t: $0.t - offset, x: $0.x, y: $0.y) }

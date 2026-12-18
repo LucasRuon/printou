@@ -1,11 +1,11 @@
 import AppKit
 import Combine
 
-/// Ferramenta de fundo: margem com degradê (ou papel de parede), cantos e sombra em volta da captura.
+/// Frame the screenshot with a gradient or wallpaper, padding, rounded corners and shadow.
 struct EditorBackground: Equatable {
     var style: WindowBackground = .ocean
-    var padding: CGFloat = 48 // pontos
-    var cornerRadius: CGFloat = 12 // pontos
+    var padding: CGFloat = 48 // points
+    var cornerRadius: CGFloat = 12 // points
     var shadow = true
 
     init(style: WindowBackground = .ocean, padding: CGFloat = 48, cornerRadius: CGFloat = 12, shadow: Bool = true) {
@@ -36,10 +36,10 @@ final class EditorDocument: ObservableObject {
     @Published var color: CGColor = NSColor.systemRed.cgColor { didSet { applyStyleToSelection() } }
     @Published var lineWidth: CGFloat = 4 { didSet { applyStyleToSelection() } }
     @Published var background: EditorBackground?
-    /// Tamanho final da imagem exportada (redimensionar). `nil` = tamanho natural.
+    /// Export size or nil for natural size.
     @Published var outputSize: CGSize?
     @Published var counterStart = 1
-    /// Zoom em relação ao tamanho real (1 = 100%). `nil` = ajustar à janela.
+    /// Zoom relative to actual size (1 = 100%), or nil to fit the window.
     @Published var zoom: CGFloat?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -59,7 +59,7 @@ final class EditorDocument: ObservableObject {
         background != savedBackground || outputSize != savedOutputSize
     }
 
-    /// Registra o conteúdo da abertura ou da última gravação, sem alterar o histórico.
+    /// Remember the opened or last saved state without changing history.
     func markSaved() {
         savedContent = State(annotations: annotations, cropRect: cropRect, base: base)
         savedBackground = background
@@ -87,21 +87,21 @@ final class EditorDocument: ObservableObject {
         return numbers.isEmpty ? counterStart : numbers.max()! + 1
     }
 
-    /// Tamanho natural da saída (corte + margem do fundo), em pixels.
+    /// Natural output size including crop and background padding in pixels.
     var naturalSize: CGSize {
         let p = paddingPx
         return CGSize(width: cropRect.width + 2 * p, height: cropRect.height + 2 * p)
     }
 
-    /// Redimensiona a saída; o próprio tamanho natural volta a ser "sem redimensionar".
+    /// Reset resizing when the target matches the natural output size.
     func resizeOutput(to size: CGSize) {
         let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
         outputSize = s.width >= 1 && s.height >= 1 && s != naturalSize ? s : nil
     }
 
-    /// Coloca uma imagem ao lado da atual (à direita) e aumenta a tela para caber.
+    /// Append an image to the right of the current one and expand the canvas to fit.
     func insertImage(_ image: CGImage, scale: CGFloat) {
-        let factor = pixelScale / max(1, scale) // ajusta para a mesma densidade
+        let factor = pixelScale / max(1, scale) // match pixel density
         let size = CGSize(width: CGFloat(image.width) * factor, height: CGFloat(image.height) * factor)
         let gap = 24 * pixelScale
         let rect = CGRect(x: fullRect.maxX + gap, y: 0, width: size.width, height: size.height)
@@ -113,7 +113,7 @@ final class EditorDocument: ObservableObject {
         selectedID = annotations.last?.id
     }
 
-    /// Aumenta a área da tela (fundo transparente) para incluir `rect`; desloca tudo se crescer para cima/esquerda.
+    /// Expand the transparent canvas to include the rect. Shift content when expanding up or left.
     func expandCanvas(toInclude rect: CGRect) {
         let union = fullRect.union(rect).integral
         guard union != fullRect else { return }
@@ -156,7 +156,7 @@ final class EditorDocument: ObservableObject {
         return annotations.firstIndex { $0.id == id }
     }
 
-    // MARK: Desfazer
+    // MARK: Undo
 
     func checkpoint() {
         undoStack.append(State(annotations: annotations, cropRect: cropRect, base: base))
@@ -190,7 +190,7 @@ final class EditorDocument: ObservableObject {
         canRedo = !redoStack.isEmpty
     }
 
-    // MARK: Edição
+    // MARK: Editing
 
     func add(_ a: Annotation) {
         checkpoint()
@@ -221,7 +221,7 @@ final class EditorDocument: ObservableObject {
         if annotations[i].kind == .text { annotations[i].fontSize = fontSize }
     }
 
-    // MARK: Exportação
+    // MARK: Export
 
     func render() -> CGImage? {
         guard let ctx = makeTopLeftContext(width: base.width, height: base.height) else { return nil }
@@ -250,7 +250,7 @@ final class EditorDocument: ObservableObject {
         return ctx.makeImage()
     }
 
-    /// Desenha a imagem com cantos arredondados e sombra (contexto com origem no topo esquerdo).
+    /// Draw rounded corners and a shadow in a top-left context.
     static func drawFramed(_ image: CGImage, in rect: CGRect, radius: CGFloat, shadow: Bool, scale: CGFloat, ctx: CGContext) {
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         if shadow {

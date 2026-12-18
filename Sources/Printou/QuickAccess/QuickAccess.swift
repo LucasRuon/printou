@@ -3,7 +3,7 @@ import Quartz
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Miniaturas flutuantes no canto da tela depois de cada captura.
+/// Floating thumbnails in the corner after each capture.
 @MainActor
 final class QuickAccess {
     static let shared = QuickAccess()
@@ -42,7 +42,7 @@ final class QuickAccess {
     func saveAll() {
         let unsaved = cards.filter { !$0.item.isInUserFolder }
         unsaved.forEach { $0.saveToFolder(silent: true) }
-        HUD.show(unsaved.isEmpty ? "Tudo já estava salvo" : "\(unsaved.count) captura(s) salva(s)")
+        HUD.show(unsaved.isEmpty ? String(localized: "Everything was already saved") : String(format: String(localized: "Saved %@ capture(s)"), String(unsaved.count)))
     }
 
     func toggleVisibility() {
@@ -99,12 +99,12 @@ final class QuickAccess {
             let image: CGSize = aspect > maxW / maxH
                 ? CGSize(width: maxW, height: max(70, maxW / aspect))
                 : CGSize(width: max(130, maxH * aspect), height: maxH)
-            size = CGSize(width: image.width + 12, height: image.height + 12) // moldura de vidro
+            size = CGSize(width: image.width + 12, height: image.height + 12) // glass frame
             panel = KeyablePanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
-            panel.hasShadow = false // o vidro já tem sombra própria
+            panel.hasShadow = false // glass already has a shadow
             panel.level = .floating
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
@@ -133,7 +133,7 @@ final class QuickAccess {
             }
         }
 
-        // Ações
+        // Actions
         func close() { owner?.close(self) }
 
         func copy() {
@@ -142,7 +142,7 @@ final class QuickAccess {
             } else if let img = item.image {
                 Output.copyToPasteboard(img, scale: item.scale, fileURL: item.fileURL)
             }
-            HUD.show("Copiado")
+            HUD.show(String(localized: "Copied"))
             close()
         }
 
@@ -151,7 +151,7 @@ final class QuickAccess {
                 NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
                 return
             }
-            // ⌥ inverte o comportamento configurado.
+            // Option reverses the configured behavior.
             let ask = Settings.shared.qaSaveAsks != NSEvent.modifierFlags.contains(.option)
             if ask { saveAs() } else { saveToFolder(silent: false) }
         }
@@ -162,9 +162,9 @@ final class QuickAccess {
                 item.fileURL = try Output.moveToUserFolder(item.fileURL)
                 item.isInUserFolder = true
                 History.add(item.fileURL)
-                if !silent { HUD.show("Salvo em \(Settings.shared.saveFolder.lastPathComponent)") }
+                if !silent { HUD.show(String(format: String(localized: "Saved to %@"), Settings.shared.saveFolder.lastPathComponent)) }
             } catch {
-                HUD.error("Não consegui salvar: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t save: %@"), error.localizedDescription))
             }
         }
 
@@ -180,9 +180,9 @@ final class QuickAccess {
                 item.fileURL = dest
                 item.isInUserFolder = true
                 History.add(dest)
-                HUD.show("Salvo")
+                HUD.show(String(localized: "Saved"))
             } catch {
-                HUD.error("Não consegui salvar: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t save: %@"), error.localizedDescription))
             }
         }
 
@@ -214,21 +214,21 @@ final class QuickAccess {
 
         func exportGIF() {
             let source = item.fileURL
-            HUD.show("Gerando GIF…", symbol: "hourglass")
+            HUD.show(String(localized: "Creating GIF…"), symbol: "hourglass")
             Task {
                 do {
                     let dest = source.deletingPathExtension().appendingPathExtension("gif")
                     let s = Settings.shared
                     try await GIFExporter.export(video: source, to: dest, fps: Double(s.gifFPS), maxWidth: CGFloat(s.gifWidth))
-                    HUD.show("GIF salvo")
+                    HUD.show(String(localized: "GIF saved"))
                     NSWorkspace.shared.activateFileViewerSelecting([dest])
                 } catch {
-                    HUD.error("Falha ao gerar GIF: \(error.localizedDescription)")
+                    HUD.error(String(format: String(localized: "Couldn’t create GIF: %@"), error.localizedDescription))
                 }
             }
         }
 
-        /// Fim do arraste: fecha se a opção estiver ligada (⌥ mantém a miniatura).
+        /// Close after dragging if enabled. Hold Option to keep the thumbnail.
         func dragEnded(copied: Bool) {
             guard copied, Settings.shared.qaCloseAfterDrag, !NSEvent.modifierFlags.contains(.option) else { return }
             close()
@@ -250,19 +250,19 @@ final class QuickAccess {
                     Color.black.opacity(0.35).allowsHitTesting(false)
                     GlassEffectContainer(spacing: 8) {
                         VStack(spacing: 8) {
-                            Button(item.kind == .video ? "Copiar arquivo" : "Copiar") { card.copy() }
+                            Button(item.kind == .video ? String(localized: "Copy File") : String(localized: "Copy")) { card.copy() }
                                 .glassButton()
-                            Button(item.isInUserFolder ? "Mostrar no Finder" : "Salvar") { card.save() }
+                            Button(item.isInUserFolder ? String(localized: "Show in Finder") : String(localized: "Save")) { card.save() }
                                 .glassButton()
                         }
                     }
                     VStack {
                         HStack {
-                            CircleIcon(symbol: "xmark", help: "Fechar") { card.close() }
+                            CircleIcon(symbol: "xmark", help: String(localized: "Close")) { card.close() }
                             Spacer()
                             switch item.kind {
-                            case .image: CircleIcon(symbol: "pin.fill", help: "Fixar na tela") { card.pin() }
-                            case .video: CircleIcon(symbol: "photo.stack", help: "Exportar GIF") { card.exportGIF() }
+                            case .image: CircleIcon(symbol: "pin.fill", help: String(localized: "Pin to Screen")) { card.pin() }
+                            case .video: CircleIcon(symbol: "photo.stack", help: String(localized: "Export GIF")) { card.exportGIF() }
                             case .gif: EmptyView()
                             }
                         }
@@ -270,7 +270,7 @@ final class QuickAccess {
                         HStack {
                             Spacer()
                             CircleIcon(symbol: item.kind == .video ? "timeline.selection" : (item.kind == .gif ? "eye" : "pencil"),
-                                       help: item.kind == .video ? "Editar vídeo" : (item.kind == .gif ? "Abrir" : "Anotar")) { card.annotate() }
+                                       help: item.kind == .video ? String(localized: "Edit Video") : (item.kind == .gif ? String(localized: "Open") : String(localized: "Annotate"))) { card.annotate() }
                         }
                     }
                     .padding(8)
@@ -312,7 +312,7 @@ final class QuickAccess {
     }
 }
 
-/// Miniatura que pode ser arrastada para outros apps (com o arquivo) e abre o editor com clique duplo.
+/// Drag the file into other apps or double-click to open the editor.
 private struct DragThumbnail: NSViewRepresentable {
     @ObservedObject var item: CaptureItem
     let card: QuickAccess.Card
@@ -337,7 +337,7 @@ private struct DragThumbnail: NSViewRepresentable {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         }
 
-        // Ao passar o mouse, a miniatura recebe o teclado: Espaço abre o Quick Look.
+        // Hovering gives the thumbnail keyboard focus for Quick Look with Space.
         override func mouseEntered(with event: NSEvent) {
             window?.makeKey()
             window?.makeFirstResponder(self)
@@ -365,17 +365,17 @@ private struct DragThumbnail: NSViewRepresentable {
             }
             MainActor.assumeIsolated {
                 let c = card
-                add("Quick Look (Espaço)") { [weak self] in self?.toggleQuickLook() }
-                add(c.item.kind == .video ? "Editar vídeo" : (c.item.kind == .gif ? "Abrir" : "Anotar")) { c.annotate() }
-                if c.item.kind == .image { add("Fixar na tela") { c.pin() } }
-                add("Copiar") { c.copy() }
+                add(String(localized: "Quick Look (Space)")) { [weak self] in self?.toggleQuickLook() }
+                add(c.item.kind == .video ? String(localized: "Edit Video") : (c.item.kind == .gif ? String(localized: "Open") : String(localized: "Annotate"))) { c.annotate() }
+                if c.item.kind == .image { add(String(localized: "Pin to Screen")) { c.pin() } }
+                add(String(localized: "Copy")) { c.copy() }
                 menu.addItem(.separator())
-                add("Salvar") { c.save() }
-                add("Salvar como…") { c.saveAsFromMenu() }
-                add("Mostrar no Finder") { c.reveal() }
+                add(String(localized: "Save")) { c.save() }
+                add(String(localized: "Save As…")) { c.saveAsFromMenu() }
+                add(String(localized: "Show in Finder")) { c.reveal() }
                 menu.addItem(.separator())
-                add("Mover para o Lixo") { c.trash() }
-                add("Fechar") { c.close() }
+                add(String(localized: "Move to Trash")) { c.trash() }
+                add(String(localized: "Close")) { c.close() }
             }
             return menu
         }

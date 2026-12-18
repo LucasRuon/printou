@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Combine
 
-// MARK: - Opções
+// MARK: - Options
 
 protocol SettingOption: RawRepresentable, CaseIterable, Identifiable, Hashable where RawValue == String, AllCases: RandomAccessCollection {
     var title: String { get }
@@ -28,9 +28,9 @@ enum KeystrokeMode: String, SettingOption {
     case off, shortcuts, all
     var title: String {
         switch self {
-        case .off: "Não mostrar"
-        case .shortcuts: "Só atalhos (⌘, ⌃, ⌥)"
-        case .all: "Todas as teclas"
+        case .off: String(localized: "Off")
+        case .shortcuts: String(localized: "Shortcuts only (⌘, ⌃, ⌥)")
+        case .all: String(localized: "All keys")
         }
     }
 }
@@ -39,9 +39,9 @@ enum ShutterSound: String, SettingOption {
     case system, shutter, grab, tink, pop
     var title: String {
         switch self {
-        case .system: "Padrão do sistema"
-        case .shutter: "Obturador"
-        case .grab: "Clique"
+        case .system: String(localized: "System default")
+        case .shutter: String(localized: "Shutter")
+        case .grab: String(localized: "Click")
         case .tink: "Tink"
         case .pop: "Pop"
         }
@@ -50,25 +50,25 @@ enum ShutterSound: String, SettingOption {
 
 enum QuickAccessPosition: String, SettingOption {
     case left, right
-    var title: String { self == .left ? "Esquerda" : "Direita" }
+    var title: String { self == .left ? String(localized: "Left") : String(localized: "Right") }
 }
 
 enum AutoCloseAction: String, SettingOption {
     case close, saveAndClose
-    var title: String { self == .close ? "Só fechar" : "Salvar e fechar" }
+    var title: String { self == .close ? String(localized: "Close only") : String(localized: "Save and close") }
 }
 
 enum WindowBackground: String, SettingOption, Codable {
     case transparent, desktop, custom, sunset, ocean, forest, graphite
     var title: String {
         switch self {
-        case .transparent: "Transparente"
-        case .desktop: "Papel de parede da mesa"
-        case .custom: "Imagem personalizada"
-        case .sunset: "Degradê pôr do sol"
-        case .ocean: "Degradê oceano"
-        case .forest: "Degradê floresta"
-        case .graphite: "Grafite"
+        case .transparent: String(localized: "Transparent")
+        case .desktop: String(localized: "Desktop wallpaper")
+        case .custom: String(localized: "Custom image")
+        case .sunset: String(localized: "Sunset gradient")
+        case .ocean: String(localized: "Ocean gradient")
+        case .forest: String(localized: "Forest gradient")
+        case .graphite: String(localized: "Graphite")
         }
     }
 }
@@ -77,14 +77,14 @@ enum RecordingResolution: String, SettingOption {
     case original, p2160, p1440, p1080, p720
     var title: String {
         switch self {
-        case .original: "Original"
+        case .original: String(localized: "Original")
         case .p2160: "4K (2160p)"
         case .p1440: "1440p"
         case .p1080: "1080p"
         case .p720: "720p"
         }
     }
-    /// Altura máxima em pixels (nil = sem limite).
+    /// Maximum height in pixels, or nil for no limit.
     var maxHeight: CGFloat? {
         switch self {
         case .original: nil
@@ -100,9 +100,9 @@ enum ClipboardMode: String, SettingOption {
     case fileAndImage, image, file
     var title: String {
         switch self {
-        case .fileAndImage: "Arquivo e imagem (padrão)"
-        case .image: "Só a imagem"
-        case .file: "Só o arquivo"
+        case .fileAndImage: String(localized: "File and image (default)")
+        case .image: String(localized: "Image only")
+        case .file: String(localized: "File only")
         }
     }
 }
@@ -111,22 +111,22 @@ enum OCRLanguage: String, SettingOption {
     case auto, ptBR = "pt-BR", enUS = "en-US", es = "es-ES", fr = "fr-FR", de = "de-DE", it = "it-IT"
     var title: String {
         switch self {
-        case .auto: "Detectar automaticamente"
-        case .ptBR: "Português"
-        case .enUS: "Inglês"
-        case .es: "Espanhol"
-        case .fr: "Francês"
-        case .de: "Alemão"
-        case .it: "Italiano"
+        case .auto: String(localized: "Detect automatically")
+        case .ptBR: String(localized: "Portuguese")
+        case .enUS: String(localized: "English")
+        case .es: String(localized: "Spanish")
+        case .fr: String(localized: "French")
+        case .de: String(localized: "German")
+        case .it: String(localized: "Italian")
         }
     }
 }
 
-// MARK: - Atalhos
+// MARK: - Shortcuts
 
 struct Hotkey: Codable, Equatable {
     var keyCode: UInt32
-    var modifiers: UInt32 // máscara do Carbon
+    var modifiers: UInt32 // Carbon modifier mask
 
     var display: String { modifierSymbols + Hotkey.keyName(keyCode) }
 
@@ -164,7 +164,7 @@ struct Hotkey: Codable, Equatable {
 
     static func keyName(_ keyCode: UInt32) -> String {
         let special: [Int: String] = [
-            kVK_Return: "↩", kVK_Tab: "⇥", kVK_Space: "Espaço", kVK_Delete: "⌫", kVK_Escape: "⎋",
+            kVK_Return: "↩", kVK_Tab: "⇥", kVK_Space: String(localized: "Space"), kVK_Delete: "⌫", kVK_Escape: "⎋",
             kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_DownArrow: "↓", kVK_UpArrow: "↑",
             kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
             kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
@@ -186,75 +186,75 @@ struct Hotkey: Codable, Equatable {
 }
 
 enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
-    // Geral
+    // General
     case allInOne, toggleDesktopIcons, openCaptureHistory, restoreLastCapture
-    // Capturas
+    // Screenshots
     case captureArea, capturePreviousArea, captureFullscreen, captureWindow, selfTimer
     case captureAreaCopy, captureAreaSave, captureAreaAnnotate, captureAreaPin
-    // Gravação
+    // Recording
     case recordScreen, recordGIF, pauseRecording, restartRecording, toggleCamera
-    // Rolagem
+    // Scrolling
     case scrollingCapture
     // OCR
     case captureText, captureTextWithBreaks, captureTextWithoutBreaks
-    // Acesso rápido
+    // Quick Access
     case toggleOverlays, saveAllOverlays, closeAllOverlays
-    // Fixar
+    // Pin
     case pinChooseImage, pinClipboard, togglePins, closeAllPins, pinLastCapture
-    // Anotar
+    // Annotate
     case annotateOpenFile, annotateClipboard, annotateLastCapture
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .allInOne: "Tudo em um"
-        case .toggleDesktopIcons: "Mostrar/ocultar ícones da mesa"
-        case .openCaptureHistory: "Abrir histórico de capturas"
-        case .restoreLastCapture: "Reabrir última captura"
-        case .captureArea: "Capturar área"
-        case .capturePreviousArea: "Capturar área anterior"
-        case .captureFullscreen: "Capturar tela inteira"
-        case .captureWindow: "Capturar janela"
-        case .selfTimer: "Captura com timer"
-        case .captureAreaCopy: "Capturar área e copiar"
-        case .captureAreaSave: "Capturar área e salvar"
-        case .captureAreaAnnotate: "Capturar área e anotar"
-        case .captureAreaPin: "Capturar área e fixar na tela"
-        case .recordScreen: "Gravar tela / parar gravação"
-        case .recordGIF: "Gravar GIF"
-        case .pauseRecording: "Pausar/retomar gravação"
-        case .restartRecording: "Reiniciar gravação"
-        case .toggleCamera: "Ligar/desligar câmera"
-        case .scrollingCapture: "Captura com rolagem"
-        case .captureText: "Capturar texto (OCR)"
-        case .captureTextWithBreaks: "Capturar texto com quebras de linha"
-        case .captureTextWithoutBreaks: "Capturar texto sem quebras de linha"
-        case .toggleOverlays: "Mostrar/ocultar miniaturas"
-        case .saveAllOverlays: "Salvar todas as miniaturas"
-        case .closeAllOverlays: "Fechar todas as miniaturas"
-        case .pinChooseImage: "Escolher imagem e fixar"
-        case .pinClipboard: "Fixar imagem copiada"
-        case .togglePins: "Mostrar/ocultar imagens fixadas"
-        case .closeAllPins: "Fechar todas as imagens fixadas"
-        case .pinLastCapture: "Fixar última captura"
-        case .annotateOpenFile: "Abrir arquivo para anotar"
-        case .annotateClipboard: "Anotar imagem copiada"
-        case .annotateLastCapture: "Anotar última captura"
+        case .allInOne: String(localized: "All-in-One")
+        case .toggleDesktopIcons: String(localized: "Show/Hide Desktop Icons")
+        case .openCaptureHistory: String(localized: "Open Capture History")
+        case .restoreLastCapture: String(localized: "Reopen Last Capture")
+        case .captureArea: String(localized: "Capture Area")
+        case .capturePreviousArea: String(localized: "Capture Previous Area")
+        case .captureFullscreen: String(localized: "Capture Full Screen")
+        case .captureWindow: String(localized: "Capture Window")
+        case .selfTimer: String(localized: "Timed Capture")
+        case .captureAreaCopy: String(localized: "Capture Area and Copy")
+        case .captureAreaSave: String(localized: "Capture Area and Save")
+        case .captureAreaAnnotate: String(localized: "Capture Area and Annotate")
+        case .captureAreaPin: String(localized: "Capture Area and Pin to Screen")
+        case .recordScreen: String(localized: "Record Screen / Stop Recording")
+        case .recordGIF: String(localized: "Record GIF")
+        case .pauseRecording: String(localized: "Pause/Resume Recording")
+        case .restartRecording: String(localized: "Restart Recording")
+        case .toggleCamera: String(localized: "Toggle Camera")
+        case .scrollingCapture: String(localized: "Scrolling Capture")
+        case .captureText: String(localized: "Capture Text (OCR)")
+        case .captureTextWithBreaks: String(localized: "Capture Text with Line Breaks")
+        case .captureTextWithoutBreaks: String(localized: "Capture Text without Line Breaks")
+        case .toggleOverlays: String(localized: "Show/Hide Thumbnails")
+        case .saveAllOverlays: String(localized: "Save All Thumbnails")
+        case .closeAllOverlays: String(localized: "Close All Thumbnails")
+        case .pinChooseImage: String(localized: "Choose Image to Pin")
+        case .pinClipboard: String(localized: "Pin Clipboard Image")
+        case .togglePins: String(localized: "Show/Hide Pinned Images")
+        case .closeAllPins: String(localized: "Close All Pinned Images")
+        case .pinLastCapture: String(localized: "Pin Last Capture")
+        case .annotateOpenFile: String(localized: "Open File to Annotate")
+        case .annotateClipboard: String(localized: "Annotate Clipboard Image")
+        case .annotateLastCapture: String(localized: "Annotate Last Capture")
         }
     }
 
     var section: String {
         switch self {
-        case .allInOne, .toggleDesktopIcons, .openCaptureHistory, .restoreLastCapture: "Geral"
+        case .allInOne, .toggleDesktopIcons, .openCaptureHistory, .restoreLastCapture: String(localized: "General")
         case .captureArea, .capturePreviousArea, .captureFullscreen, .captureWindow, .selfTimer,
-             .captureAreaCopy, .captureAreaSave, .captureAreaAnnotate, .captureAreaPin: "Capturas"
-        case .recordScreen, .recordGIF, .pauseRecording, .restartRecording, .toggleCamera: "Gravação de tela"
-        case .scrollingCapture: "Captura com rolagem"
-        case .captureText, .captureTextWithBreaks, .captureTextWithoutBreaks: "Texto (OCR)"
-        case .toggleOverlays, .saveAllOverlays, .closeAllOverlays: "Acesso rápido"
-        case .pinChooseImage, .pinClipboard, .togglePins, .closeAllPins, .pinLastCapture: "Fixar na tela"
-        case .annotateOpenFile, .annotateClipboard, .annotateLastCapture: "Anotar"
+             .captureAreaCopy, .captureAreaSave, .captureAreaAnnotate, .captureAreaPin: String(localized: "Screenshots")
+        case .recordScreen, .recordGIF, .pauseRecording, .restartRecording, .toggleCamera: String(localized: "Screen Recording")
+        case .scrollingCapture: String(localized: "Scrolling Capture")
+        case .captureText, .captureTextWithBreaks, .captureTextWithoutBreaks: String(localized: "Text (OCR)")
+        case .toggleOverlays, .saveAllOverlays, .closeAllOverlays: String(localized: "Quick Access")
+        case .pinChooseImage, .pinClipboard, .togglePins, .closeAllPins, .pinLastCapture: String(localized: "Pin to Screen")
+        case .annotateOpenFile, .annotateClipboard, .annotateLastCapture: String(localized: "Annotate")
         }
     }
 
@@ -287,31 +287,34 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-// MARK: - Persistência
+// MARK: - Persistence
 
 final class Settings: ObservableObject {
     static let shared = Settings()
     private let d = UserDefaults.standard
+    @Published var language: AppLanguage {
+        didSet { language.save(in: d) }
+    }
 
-    // Geral
+    // General
     @Published var showMenuBarIcon: Bool { didSet { d.set(showMenuBarIcon, forKey: "showMenuBarIcon") } }
     @Published var hideDesktopIcons: Bool { didSet { d.set(hideDesktopIcons, forKey: "hideDesktopIcons") } }
     @Published var playSound: Bool { didSet { d.set(playSound, forKey: "playSound") } }
     @Published var shutterSound: ShutterSound { didSet { d.set(shutterSound.rawValue, forKey: "shutterSound") } }
 
-    // Depois de capturar: imagem
+    // After taking a screenshot
     @Published var showQuickAccess: Bool { didSet { d.set(showQuickAccess, forKey: "showQuickAccess") } }
     @Published var copyToClipboard: Bool { didSet { d.set(copyToClipboard, forKey: "copyToClipboard") } }
     @Published var saveToFile: Bool { didSet { d.set(saveToFile, forKey: "saveToFile") } }
     @Published var afterShotAnnotate: Bool { didSet { d.set(afterShotAnnotate, forKey: "afterShotAnnotate") } }
     @Published var afterShotPin: Bool { didSet { d.set(afterShotPin, forKey: "afterShotPin") } }
-    // Depois de capturar: gravação
+    // After recording
     @Published var afterRecQuickAccess: Bool { didSet { d.set(afterRecQuickAccess, forKey: "afterRecQuickAccess") } }
     @Published var afterRecCopy: Bool { didSet { d.set(afterRecCopy, forKey: "afterRecCopy") } }
     @Published var afterRecSave: Bool { didSet { d.set(afterRecSave, forKey: "afterRecSave") } }
     @Published var afterRecEditor: Bool { didSet { d.set(afterRecEditor, forKey: "afterRecEditor") } }
 
-    // Acesso rápido
+    // Quick Access
     @Published var qaPosition: QuickAccessPosition { didSet { d.set(qaPosition.rawValue, forKey: "qaPosition") } }
     @Published var qaFollowActiveScreen: Bool { didSet { d.set(qaFollowActiveScreen, forKey: "qaFollowActiveScreen") } }
     @Published var qaSize: Double { didSet { d.set(qaSize, forKey: "qaSize") } }
@@ -321,12 +324,12 @@ final class Settings: ObservableObject {
     @Published var qaCloseAfterDrag: Bool { didSet { d.set(qaCloseAfterDrag, forKey: "qaCloseAfterDrag") } }
     @Published var qaSaveAsks: Bool { didSet { d.set(qaSaveAsks, forKey: "qaSaveAsks") } }
 
-    // Fundo de janelas
+    // Window background
     @Published var windowBackground: WindowBackground { didSet { d.set(windowBackground.rawValue, forKey: "windowBackground") } }
     @Published var windowPadding: Double { didSet { d.set(windowPadding, forKey: "windowPadding") } }
     @Published var windowShadow: Bool { didSet { d.set(windowShadow, forKey: "windowShadow") } }
 
-    // Capturas
+    // Screenshots
     @Published var imageFormat: ImageFormat { didSet { d.set(imageFormat.rawValue, forKey: "imageFormat") } }
     @Published var convertToSRGB: Bool { didSet { d.set(convertToSRGB, forKey: "convertToSRGB") } }
     @Published var scaleRetinaTo1x: Bool { didSet { d.set(scaleRetinaTo1x, forKey: "scaleRetinaTo1x") } }
@@ -335,7 +338,7 @@ final class Settings: ObservableObject {
     @Published var selfTimerSeconds: Int { didSet { d.set(selfTimerSeconds, forKey: "selfTimerSeconds") } }
     @Published var showCursorOnScreenshots: Bool { didSet { d.set(showCursorOnScreenshots, forKey: "showCursorOnScreenshots") } }
 
-    // Gravação
+    // Recording
     @Published var recShowControls: Bool { didSet { d.set(recShowControls, forKey: "recShowControls") } }
     @Published var recRememberSelection: Bool { didSet { d.set(recRememberSelection, forKey: "recRememberSelection") } }
     @Published var recTimeInMenuBar: Bool { didSet { d.set(recTimeInMenuBar, forKey: "recTimeInMenuBar") } }
@@ -354,14 +357,14 @@ final class Settings: ObservableObject {
     @Published var gifFPS: Int { didSet { d.set(gifFPS, forKey: "gifFPS") } }
     @Published var gifWidth: Int { didSet { d.set(gifWidth, forKey: "gifWidth") } }
 
-    // Anotar
+    // Annotate
     @Published var inverseArrow: Bool { didSet { d.set(inverseArrow, forKey: "inverseArrow") } }
     @Published var smoothDrawing: Bool { didSet { d.set(smoothDrawing, forKey: "smoothDrawing") } }
     @Published var objectShadow: Bool { didSet { d.set(objectShadow, forKey: "objectShadow") } }
     @Published var editorAlwaysOnTop: Bool { didSet { d.set(editorAlwaysOnTop, forKey: "editorAlwaysOnTop") } }
     @Published var showDockIcon: Bool { didSet { d.set(showDockIcon, forKey: "showDockIcon") } }
 
-    // Avançado
+    // Advanced
     @Published var askForName: Bool { didSet { d.set(askForName, forKey: "askForName") } }
     @Published var fileNamePattern: String { didSet { d.set(fileNamePattern, forKey: "fileNamePattern") } }
     @Published var retinaSuffix: Bool { didSet { d.set(retinaSuffix, forKey: "retinaSuffix") } }
@@ -386,7 +389,7 @@ final class Settings: ObservableObject {
         }
     }
 
-    // Novos (comparação com o CleanShot)
+    // Additional capture and editor preferences
     @Published var autoExpandCanvas: Bool { didSet { d.set(autoExpandCanvas, forKey: "autoExpandCanvas") } }
     @Published var recShowPrepBar: Bool { didSet { d.set(recShowPrepBar, forKey: "recShowPrepBar") } }
     @Published var recMicrophoneID: String { didSet { d.set(recMicrophoneID, forKey: "recMicrophoneID") } }
@@ -405,6 +408,7 @@ final class Settings: ObservableObject {
     }
 
     private init() {
+        language = AppLanguage.saved(in: d, domain: Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName)
         autoExpandCanvas = d.object(forKey: "autoExpandCanvas") as? Bool ?? false
         recShowPrepBar = d.object(forKey: "recShowPrepBar") as? Bool ?? true
         recMicrophoneID = d.string(forKey: "recMicrophoneID") ?? ""
@@ -469,7 +473,7 @@ final class Settings: ObservableObject {
         editorAlwaysOnTop = d.object(forKey: "editorAlwaysOnTop") as? Bool ?? false
         showDockIcon = d.object(forKey: "showDockIcon") as? Bool ?? true
         askForName = d.object(forKey: "askForName") as? Bool ?? false
-        fileNamePattern = d.object(forKey: "fileNamePattern") as? String ?? "Printou {data} às {hora}"
+        fileNamePattern = d.object(forKey: "fileNamePattern") as? String ?? Output.defaultPattern(for: .current)
         retinaSuffix = d.object(forKey: "retinaSuffix") as? Bool ?? false
         clipboardMode = d.string(forKey: "clipboardMode").flatMap(ClipboardMode.init(rawValue:)) ?? ClipboardMode.fileAndImage
         historyDays = d.object(forKey: "historyDays") as? Int ?? 3
@@ -491,7 +495,7 @@ final class Settings: ObservableObject {
     func resetHotkeys() { hotkeys = HotkeyAction.defaults }
 }
 
-/// Fundo salvo com nome (ferramenta de fundo do editor).
+/// Named preset from the editor's background tool.
 struct BackgroundPreset: Codable, Identifiable, Equatable {
     var id: String { name }
     var name: String

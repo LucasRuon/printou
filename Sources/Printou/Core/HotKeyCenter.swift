@@ -1,14 +1,14 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// Atalhos globais via Carbon (`RegisterEventHotKey`). Não exigem permissão de Acessibilidade.
+/// Carbon global shortcuts require no Accessibility permission.
 final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var handlers: [UInt32: () -> Void] = [:]
     private var installed = false
-    /// Instante (`systemUptime`) do atalho cujo handler está rodando agora; `nil` fora dele.
+    /// System uptime of the shortcut being handled, or nil outside the handler.
     private(set) var pressTime: TimeInterval?
     private let signature: OSType = 0x5052_5455 // "PRTU"
 
@@ -24,7 +24,7 @@ final class HotKeyCenter {
             )
             guard status == noErr else { return status }
             let id = hotKeyID.id
-            // A hora do evento conta a espera na fila, quando a janela principal está ocupada.
+            // Event time includes queueing while the main thread is busy.
             let now = ProcessInfo.processInfo.systemUptime, time = GetEventTime(event)
             let pressed = time > 0 && time <= now && now - time < 2 ? time : now
             MainLoop.run { HotKeyCenter.shared.fire(id, pressedAt: pressed) }
@@ -38,7 +38,7 @@ final class HotKeyCenter {
         handlers[id]?()
     }
 
-    /// Retorna `false` quando o atalho já está em uso por outro app.
+    /// Return false if another app already uses the shortcut.
     @discardableResult
     func register(id: UInt32, hotkey: Hotkey, handler: @escaping () -> Void) -> Bool {
         installIfNeeded()

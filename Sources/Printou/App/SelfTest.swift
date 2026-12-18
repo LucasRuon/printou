@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import AVFoundation
 import ImageIO
 
-/// Testes que rodam sem interface e sem permissão de gravação de tela: `Printou --selftest <pasta>`.
+/// Headless tests that do not require Screen Recording permission. Run with `Printou --selftest <folder>`.
 @MainActor
 enum SelfTest {
     private static var failures = 0
@@ -11,6 +11,7 @@ enum SelfTest {
     static func run(outputDir: URL) -> Int32 {
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         print("Printou selftest → \(outputDir.path)")
+        defer { print(failures == 0 ? "RESULT: all passed" : "RESULT: \(failures) failure(s)") }
         testCaptureScene()
         if CommandLine.arguments.contains("--capture-only") { return failures == 0 ? 0 : 1 }
         testEditorDirty()
@@ -30,7 +31,7 @@ enum SelfTest {
         testSelectionDrawing()
         testParallelPhotos()
         testSettings()
-        print(failures == 0 ? "RESULTADO: tudo passou" : "RESULTADO: \(failures) falha(s)")
+        testLanguage()
         return failures == 0 ? 0 : 1
     }
 
@@ -39,10 +40,10 @@ enum SelfTest {
         if !ok { failures += 1 }
     }
 
-    /// C14: a etapa de fotos do seletor, com monitores simulados no lugar do ScreenCaptureKit.
+    /// C14: simulate display snapshots to test selector preparation without ScreenCaptureKit.
     private static func testParallelPhotos() {
         let monitors = ["monitor 1", "monitor 2"]
-        /// Fotos simuladas: cada monitor leva `delays[i]` ms.
+        /// Each display takes delays[i] ms to capture.
         func run(_ delays: [Int]) -> (outcome: (photos: [String], ms: Double)?, failure: String) {
             let sema = DispatchSemaphore(value: 0)
             nonisolated(unsafe) var outcome: (photos: [String], ms: Double)?
@@ -55,7 +56,7 @@ enum SelfTest {
                     let photos = try await ScreenCapture.concurrently(pairs.map { $0.0 + "|" + String($0.1) }) { item in
                         let parts = item.split(separator: "|")
                         try await Task.sleep(for: .milliseconds(Int(parts[1])!))
-                        return "foto do \(parts[0])"
+                        return "snapshot of \(parts[0])"
                     }
                     outcome = (photos, (ProcessInfo.processInfo.systemUptime - start) * 1000)
                 } catch { failure = error.localizedDescription }
@@ -63,32 +64,32 @@ enum SelfTest {
             sema.wait()
             return (outcome, failure)
         }
-        let expected = monitors.map { "foto do \($0)" }
+        let expected = monitors.map { "snapshot of \($0)" }
         let equal = run([150, 150])
-        // O primeiro monitor termina por último: juntar na ordem de chegada trocaria as fotos.
+        // The first display finishes last. Collecting in completion order would swap the snapshots.
         let reversed = run([200, 50])
         let ok = (equal.outcome.map { $0.ms < 250 && $0.photos == expected } ?? false)
             && (reversed.outcome.map { $0.photos == expected } ?? false)
-        check(ok, "seletor: fotos dos monitores em paralelo",
+        check(ok, "selector: capture displays in parallel",
               (equal.outcome.map { String(format: "%.0f ms, %@", $0.ms, $0.photos.joined(separator: ", ")) } ?? equal.failure)
-              + " · invertido: " + (reversed.outcome.map { $0.photos.joined(separator: ", ") } ?? reversed.failure))
+              + " · reversed: " + (reversed.outcome.map { $0.photos.joined(separator: ", ") } ?? reversed.failure))
     }
 
-    /// C9–C11: imagens sintéticas, sem janela, captura de tela ou eventos globais.
+    /// C9–C11: synthetic images without windows, screen capture, or global events.
     private static func testSelectionDrawing() {
-        let names = ["seletor: sem linhas, lupa e coordenadas",
-                     "seletor: mover o mouse não muda a tela",
-                     "seletor: ajustes antigos ligados não desenham nada"]
+        let names = ["selector: no crosshairs, magnifier, or coordinates",
+                     "selector: moving the mouse does not change the screen",
+                     "selector: legacy settings do not affect drawing"]
         guard let screen = NSScreen.screens.first,
               let background = makeTopLeftContext(width: Int(screen.frame.width * screen.backingScaleFactor),
                                                   height: Int(screen.frame.height * screen.backingScaleFactor)) else {
-            names.forEach { check(false, $0, "tela ou bitmap indisponível") }
+            names.forEach { check(false, $0, "display or bitmap unavailable") }
             return
         }
         background.setFillColor(CGColor(gray: 0.5, alpha: 1))
         background.fill(CGRect(x: 0, y: 0, width: background.width, height: background.height))
         guard let image = background.makeImage() else {
-            names.forEach { check(false, $0, "imagem indisponível") }
+            names.forEach { check(false, $0, "image unavailable") }
             return
         }
         let snap = ScreenSnapshot(screen: screen, image: image)
@@ -106,7 +107,7 @@ enum SelfTest {
                                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
                                clickCount: 1, pressure: 1)!
         }
-        // Desenha a própria view num contexto de bitmap, com origem no topo como na tela.
+        // Draw the view into a bitmap with the same top-left origin as the screen.
         func render(_ v: SelectionView?, dim: CGFloat = 0.08) -> [UInt8]? {
             guard let ctx = makeTopLeftContext(width: image.width, height: image.height) else { return nil }
             ctx.setFillColor(CGColor(gray: 0.5, alpha: 1))
@@ -122,7 +123,7 @@ enum SelfTest {
             NSGraphicsContext.restoreGraphicsState()
             guard let data = ctx.data else { return nil }
             let bytes = data.assumingMemoryBound(to: UInt8.self)
-            // A linha 0 da memória é o topo da imagem, como a coordenada y da view; tira o padding do bitmap.
+            // Row zero matches the top of the view. Strip the bitmap padding.
             var pixels = [UInt8]()
             pixels.reserveCapacity(image.width * image.height * 4)
             for y in 0..<image.height {
@@ -144,20 +145,20 @@ enum SelfTest {
             let before = render(v)
             c9 = c9 && before != nil && before == uniform
             if purpose == .screenshot { baseline = before }
-            // `needsDisplay` não serve de medida (sem janela lê sempre `false`; numa janela, fica `true`): conta os pedidos.
+            // Count requests directly. Without a window, needsDisplay stays false. With one, it stays true.
             let counted = v.redrawRequests
             v.needsDisplay = true
-            let measurable = v.redrawRequests == counted + 1 // o contador vê um pedido
+            let measurable = v.redrawRequests == counted + 1 // verify that the counter sees a request
             let beforeMove = v.redrawRequests
             v.mouseMoved(with: event(.mouseMoved, CGPoint(x: center.x - 90, y: center.y - 70), v))
             let redraws = v.redrawRequests != beforeMove
-            if !measurable || redraws { c10Detail = "\(purpose): pedido lido=\(measurable), redesenho ao mover=\(redraws)" }
+            if !measurable || redraws { c10Detail = "\(purpose): request detected=\(measurable), redraw on move=\(redraws)" }
             c10 = c10 && measurable && !redraws && render(v) == before
             let selection = CGRect(x: center.x - 200, y: center.y - 150, width: 200, height: 150)
             v.mouseDown(with: event(.leftMouseDown, selection.origin, v))
             v.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: selection.maxX, y: selection.maxY), v))
             guard let dragging = render(v), let outside, let uniform else { c9 = false; continue }
-            // Somente seleção + borda e rótulo de tamanho podem diferir do escurecimento.
+            // Only the selection, border, and size label may differ from the dim overlay.
             let border = selection.insetBy(dx: -2, dy: -2)
             let label = CGRect(x: selection.maxX + 8, y: selection.maxY + 8, width: 110, height: 26)
             var labelChanged = false
@@ -218,7 +219,7 @@ enum SelfTest {
         deletion.selectedID = a.id
         deletion.deleteSelected()
         results.append(!deletion.isDirty && deletion.annotations.isEmpty)
-        check(results.allSatisfy { $0 }, "alterado: compara com a abertura")
+        check(results.allSatisfy { $0 }, "unsaved changes: compare with the initial state")
 
         let saved = document()
         saved.add(a)
@@ -232,7 +233,7 @@ enum SelfTest {
         results.append(saved.isDirty)
         saved.redo()
         results.append(!saved.isDirty)
-        check(results.allSatisfy { $0 }, "alterado: compara com a última gravação")
+        check(results.allSatisfy { $0 }, "unsaved changes: compare with the last save")
 
         let content = document()
         content.background = EditorBackground()
@@ -250,9 +251,9 @@ enum SelfTest {
         results.append(!content.isDirty)
         content.resizeOutput(to: CGSize(width: 50, height: 40))
         results.append(content.isDirty && content.outputSize == CGSize(width: 50, height: 40))
-        content.resizeOutput(to: CGSize(width: 100, height: 80)) // aplicar o tamanho original
+        content.resizeOutput(to: CGSize(width: 100, height: 80)) // apply the original size
         results.append(!content.isDirty && content.outputSize == nil)
-        check(results.allSatisfy { $0 }, "alterado: fundo, corte e tamanho")
+        check(results.allSatisfy { $0 }, "unsaved changes: background, crop, and size")
 
         let expanded = document()
         let originalSize = expanded.base.pixelSize
@@ -261,14 +262,14 @@ enum SelfTest {
         results = [expanded.isDirty, expanded.base.pixelSize != originalSize]
         expanded.undo()
         results.append(!expanded.isDirty && expanded.base.pixelSize == originalSize && expanded.base === image)
-        // Com corte, crescer para a direita só troca a imagem base.
+        // With a crop in place, extending to the right changes only the base image.
         let wider = document()
         wider.checkpoint()
         wider.cropRect = CGRect(x: 10, y: 10, width: 50, height: 40)
         wider.markSaved()
         wider.expandCanvas(toInclude: CGRect(x: 0, y: 0, width: 160, height: 80))
         results.append(wider.isDirty && wider.cropRect == CGRect(x: 10, y: 10, width: 50, height: 40))
-        check(results.allSatisfy { $0 }, "alterado: tela que cresceu")
+        check(results.allSatisfy { $0 }, "unsaved changes: expanded canvas")
 
         let tools = document()
         tools.tool = .highlighter
@@ -280,21 +281,21 @@ enum SelfTest {
         tools.lineWidth = 10
         results.append(!tools.isDirty)
         var plain = a
-        plain.width = tools.pixelWidth // assim só a cor muda abaixo
+        plain.width = tools.pixelWidth // only the color will change below
         tools.add(plain)
         tools.markSaved()
         tools.selectedID = a.id
         results.append(!tools.isDirty)
         tools.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1)
         results.append(tools.isDirty && tools.annotations[0].width == plain.width)
-        check(results.allSatisfy { $0 }, "alterado: o que não conta")
+        check(results.allSatisfy { $0 }, "unsaved changes: ignored properties")
 
-        // Cada campo que muda o desenho conta sozinho.
+        // Each field that affects rendering must count on its own.
         let edits: [(String, (inout Annotation) -> Void)] = [
-            ("tipo", { $0.kind = .blur }), ("cor", { $0.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1) }), ("espessura", { $0.width += 1 }),
-            ("início", { $0.start.x += 1 }), ("fim", { $0.end.y += 1 }), ("pontos", { $0.points = [CGPoint(x: 1, y: 1)] }),
-            ("texto", { $0.text = "oi" }), ("fonte", { $0.fontSize += 1 }), ("número", { $0.number += 1 }),
-            ("imagem", { $0.image = makeTopLeftContext(width: 4, height: 4)?.makeImage() }),
+            ("kind", { $0.kind = .blur }), ("color", { $0.color = CGColor(red: 0, green: 1, blue: 0, alpha: 1) }), ("width", { $0.width += 1 }),
+            ("start", { $0.start.x += 1 }), ("end", { $0.end.y += 1 }), ("points", { $0.points = [CGPoint(x: 1, y: 1)] }),
+            ("text", { $0.text = "hi" }), ("font", { $0.fontSize += 1 }), ("number", { $0.number += 1 }),
+            ("image", { $0.image = makeTopLeftContext(width: 4, height: 4)?.makeImage() }),
         ]
         let missed = edits.filter { edit in
             let doc = document()
@@ -303,7 +304,7 @@ enum SelfTest {
             edit.1(&doc.annotations[0])
             return !doc.isDirty
         }.map(\.0)
-        check(missed.isEmpty, "alterado: cada campo do objeto", missed.joined(separator: ", "))
+        check(missed.isEmpty, "unsaved changes: each annotation field", missed.joined(separator: ", "))
 
         let projectDoc = document()
         projectDoc.add(a)
@@ -318,9 +319,9 @@ enum SelfTest {
             results.append(reopened.isDirty)
             reopened.undo()
             results.append(!reopened.isDirty)
-            check(results.allSatisfy { $0 }, "alterado: projeto reaberto")
+            check(results.allSatisfy { $0 }, "unsaved changes: reopened project")
         } else {
-            check(false, "alterado: projeto reaberto")
+            check(false, "unsaved changes: reopened project")
         }
     }
 
@@ -330,12 +331,12 @@ enum SelfTest {
         check(ScreenCapture.exclusions(in: ids, controls: [], id: \.self) == [] &&
               ScreenCapture.exclusions(in: Array(ids.dropLast()), controls: controls, id: \.self) == nil &&
               ScreenCapture.exclusions(in: ids, controls: controls, id: \.self) == [30, 31, 32],
-              "cena: apenas controles excluídos")
+              "scene: exclude only controls")
         var failures = ScrollingCaptureSession.ReadFailures()
         let stop = [false, false, false, false, true, false, false, false, false, false].map {
             failures.shouldStop(afterSuccess: $0)
         }
-        check(stop == Array(repeating: false, count: 9) + [true], "rolagem: limite de falhas")
+        check(stop == Array(repeating: false, count: 9) + [true], "scrolling: failure threshold")
 
         let left = CGRect(x: -1440, y: 0, width: 1440, height: 900)
         let panel = CGRect(x: -100, y: 20, width: 180, height: 60)
@@ -347,17 +348,17 @@ enum SelfTest {
         let bar = NSWindow.Level.statusBar.rawValue
         let scene = [window(1, bar, panel), window(2, 0, left)]
         let targets = ScreenCapture.windowTargets(scene, applications: [1: "example.shelf", 2: "app.printou.Printou"])
-        check(targets.count == 2 && targets.last?.id == 2 && targets.last?.isPanel == false, "alvo: janela própria")
+        check(targets.count == 2 && targets.last?.id == 2 && targets.last?.isPanel == false, "target: app's own window")
         let floating = ScreenCapture.windowTargets([window(7, NSWindow.Level.floating.rawValue, left)],
                                                    applications: [7: "app.printou.Printou"], titled: [7])
-        check(floating.first?.isPanel == false, "alvo: editor flutuante isolado")
+        check(floating.first?.isPanel == false, "target: standalone floating editor")
         let front = WindowInfo.frontmost(in: targets, at: CGPoint(x: -80, y: 40))
-        check(front?.id == 1 && front?.isPanel == true && front?.title == "", "alvo: painel da frente")
+        check(front?.id == 1 && front?.isPanel == true && front?.title == "", "target: frontmost panel")
         let local = front?.visibleRect(on: left)
         let system = [window(3, -1, left), window(4, 0, left), window(5, NSWindow.Level.mainMenu.rawValue, left),
                       window(6, 0, left)]
         check(ScreenCapture.windowTargets(system, applications: [3: "desktop", 4: "com.apple.dock", 5: "bar"]).isEmpty,
-              "alvo: sem destaque")
+              "target: no highlight")
 
         let frame = CGRect(x: -8, y: 0, width: 8, height: 6)
         let rect = CGRect(x: 1, y: 2, width: 3, height: 2)
@@ -376,13 +377,13 @@ enum SelfTest {
         let later = ctx.makeImage()!
         let settings = Settings.shared
         let oldPresets = settings.backgroundPresets, oldAuto = settings.autoBackgroundPreset
-        settings.backgroundPresets = [EditorBackground(padding: 10, shadow: false).preset(named: "Teste")]
-        settings.autoBackgroundPreset = "Teste"
+        settings.backgroundPresets = [EditorBackground(padding: 10, shadow: false).preset(named: "Test")]
+        settings.autoBackgroundPreset = "Test"
         let plain = ImagePostProcess.apply(initial, scale: 1, skipBackground: true).0
         let framed = ImagePostProcess.apply(initial, scale: 1, skipBackground: false).0
         settings.backgroundPresets = oldPresets
         settings.autoBackgroundPreset = oldAuto
-        check(plain.pixelSize == initial.pixelSize && framed.width == 36 && framed.height == 32, "cena: Shift ignora preset")
+        check(plain.pixelSize == initial.pixelSize && framed.width == 36 && framed.height == 32, "scene: Shift bypasses the preset")
         let sema = DispatchSemaphore(value: 0)
         var report: [(Bool, String)] = []
         Task.detached {
@@ -402,11 +403,11 @@ enum SelfTest {
             }
             do {
                 let whole = try await select(true, nil, nil, frame)
-                report.append((whole === initial && reads.isEmpty, "cena: tela congelada sem releitura"))
+                report.append((whole === initial && reads.isEmpty, "scene: frozen screen needs no second capture"))
                 let crop = try await select(true, rect, cursor, frame)
                 let expected = initial.cropping(to: rect.scaled(2))!
                 report.append((crop.width == 6 && crop.height == 4 && rgba(crop) == rgba(expected) && reads.isEmpty,
-                               "cena: pixels do recorte inicial"))
+                               "scene: original crop pixels"))
                 let screen = makeTopLeftContext(width: 2880, height: 1800)!
                 screen.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
                 screen.fill(CGRect(x: 2680, y: 40, width: 200, height: 120))
@@ -418,24 +419,24 @@ enum SelfTest {
                 }
                 let panelPixels = photo.cropping(to: CGRect(x: 2680, y: 40, width: 200, height: 120))!
                 report.append((panelImage.width == 200 && panelImage.height == 120 && rgba(panelImage) == rgba(panelPixels),
-                               "alvo: interseção 200x120"))
+                               "target: 200x120 intersection"))
                 report.append((panelImage.bytesPerRow < photo.bytesPerRow && panelImage.dataProvider !== photo.dataProvider &&
-                               panelImage.colorSpace == photo.colorSpace, "cena: recorte independente"))
+                               panelImage.colorSpace == photo.colorSpace, "scene: independent crop"))
                 let a = try await select(true, nil, cursor, frame)
                 let b = try await select(true, nil, cursor, frame.offsetBy(dx: 8, dy: 0))
-                report.append((rgba(a) == rgba(withCursor) && b === initial && reads.isEmpty, "cena: cursor na origem"))
+                report.append((rgba(a) == rgba(withCursor) && b === initial && reads.isEmpty, "scene: cursor at the origin"))
                 let live = try await select(false, nil, nil, frame)
                 let liveArea = try await select(false, rect, nil, frame)
-                report.append((live === later && liveArea === later && reads == [nil, rect], "cena: leitura ao vivo"))
+                report.append((live === later && liveArea === later && reads == [nil, rect], "scene: live capture"))
             } catch { report.append((false, error.localizedDescription)) }
         }
         sema.wait()
         for (ok, name) in report { check(ok, name) }
     }
 
-    // MARK: Imagens sintéticas
+    // MARK: Synthetic images
 
-    /// Página alta parecida com um site: linhas de "texto", blocos coloridos e cabeçalho fixo opcional.
+    /// A tall mock website with text rows, colored blocks, and an optional sticky header.
     private static func syntheticPage(width: Int, height: Int) -> CGImage {
         let ctx = makeTopLeftContext(width: width, height: height)!
         ctx.setFillColor(CGColor(gray: 1, alpha: 1))
@@ -450,7 +451,7 @@ enum SelfTest {
                 ctx.fill(CGRect(x: Int.random(in: 10...200, using: &rng), y: y, width: Int.random(in: 120...500, using: &rng), height: 60))
                 y += 80
             } else {
-                let str = NSAttributedString(string: "Linha \(line) — o rato roeu a roupa do rei de Roma \(Int.random(in: 0...99999, using: &rng))",
+                let str = NSAttributedString(string: "Row \(line) — the quick brown fox jumps over the lazy dog \(Int.random(in: 0...99999, using: &rng))",
                                              attributes: [.font: NSFont.systemFont(ofSize: 22), .foregroundColor: NSColor.black])
                 AnnotationRenderer.withNSContext(ctx) { str.draw(at: CGPoint(x: 24 + (line % 5) * 13, y: y)) }
                 y += 34
@@ -477,10 +478,10 @@ enum SelfTest {
         return sum / Double(sa.count)
     }
 
-    // MARK: Testes
+    // MARK: Tests
 
     private static func testStitcher(_ dir: URL, stickyHeader: Bool) {
-        let name = stickyHeader ? "rolagem com cabeçalho fixo" : "rolagem"
+        let name = stickyHeader ? "scrolling with a sticky header" : "scrolling"
         let page = syntheticPage(width: 900, height: 4200)
         let frameHeight = 1000
         var header: CGImage?
@@ -488,11 +489,11 @@ enum SelfTest {
             let ctx = makeTopLeftContext(width: 900, height: 90)!
             ctx.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.5, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 90))
-            let str = NSAttributedString(string: "Cabeçalho fixo do site", attributes: [.font: NSFont.boldSystemFont(ofSize: 30), .foregroundColor: NSColor.white])
+            let str = NSAttributedString(string: "Sticky website header", attributes: [.font: NSFont.boldSystemFont(ofSize: 30), .foregroundColor: NSColor.white])
             AnnotationRenderer.withNSContext(ctx) { str.draw(at: CGPoint(x: 20, y: 25)) }
             header = ctx.makeImage()
         }
-        // Passos irregulares, como uma rolagem real (inclui um quadro parado).
+        // Uneven steps, including a stationary frame, simulate real scrolling.
         let offsets = [0, 0, 140, 390, 410, 690, 1080, 1460, 1800, 2210, 2600, 2950, 3200]
         var stitcher = ScrollStitcher()
         var results: [ScrollStitcher.AddResult] = []
@@ -500,29 +501,29 @@ enum SelfTest {
             results.append(stitcher.add(frame(of: page, offset: o, height: frameHeight, header: header)))
         }
         let expectedHeight = frameHeight + offsets.last!
-        check(stitcher.totalHeight == expectedHeight, "\(name): altura", "esperado \(expectedHeight), obtido \(stitcher.totalHeight); passos \(results)")
+        check(stitcher.totalHeight == expectedHeight, "\(name): height", "expected \(expectedHeight), got \(stitcher.totalHeight), steps \(results)")
         if !stickyHeader {
             var directional = DirectionalStitcher()
             for o in offsets { _ = directional.add(frame(of: page, offset: o, height: frameHeight, header: header)) }
             let prev = directional.preview(fitting: CGSize(width: 440, height: 840))
             let s = min(440.0 / 900, 840.0 / Double(expectedHeight), 1)
             check(prev != nil && abs(prev!.width - Int((900 * s).rounded())) <= 1 && abs(prev!.height - Int((Double(expectedHeight) * s).rounded())) <= 1,
-                  "rolagem: prévia ao vivo cabe na caixa", "\(prev?.width ?? 0)×\(prev?.height ?? 0)")
-            if let prev { try? Output.write(prev, scale: 2, to: dir.appendingPathComponent("rolagem-previa.png")) }
+                  "scrolling: live preview fits its bounds", "\(prev?.width ?? 0)×\(prev?.height ?? 0)")
+            if let prev { try? Output.write(prev, scale: 2, to: dir.appendingPathComponent("scrolling-preview.png")) }
         }
         guard let out = stitcher.render() else { check(false, "\(name): render"); return }
-        try? Output.write(out, scale: 1, to: dir.appendingPathComponent(stickyHeader ? "rolagem-cabecalho.png" : "rolagem.png"))
+        try? Output.write(out, scale: 1, to: dir.appendingPathComponent(stickyHeader ? "scrolling-header.png" : "scrolling.png"))
         if !stickyHeader, out.height == expectedHeight {
             let original = page.cropping(to: CGRect(x: 0, y: 0, width: 900, height: expectedHeight))!
             let diff = meanDifference(out, original)
-            check(diff < 0.5, "\(name): conteúdo igual ao original", String(format: "diferença média %.3f", diff))
+            check(diff < 0.5, "\(name): content matches the original", String(format: "mean difference %.3f", diff))
         }
     }
 
     private static func testHorizontalStitcher(_ dir: URL) {
-        // Página larga: gira a página sintética para virar "horizontal".
+        // Rotate the synthetic page for horizontal scrolling.
         guard let tall = Optional(syntheticPage(width: 700, height: 3000)),
-              let wide = DirectionalStitcher.rotate(tall, clockwise: false) else { check(false, "rolagem horizontal: preparo"); return }
+              let wide = DirectionalStitcher.rotate(tall, clockwise: false) else { check(false, "horizontal scrolling: setup"); return }
         let frameW = 900
         let offsets = [0, 160, 420, 760, 1100, 1500, 1900, 2100]
         var st = DirectionalStitcher()
@@ -530,8 +531,8 @@ enum SelfTest {
             if let f = wide.cropping(to: CGRect(x: o, y: 0, width: frameW, height: wide.height)) { _ = st.add(f) }
         }
         let out = st.render()
-        try? out.map { try Output.write($0, scale: 1, to: dir.appendingPathComponent("rolagem-horizontal.png")) }
-        check(st.direction == .horizontal && out?.width == frameW + offsets.last!, "rolagem horizontal",
+        try? out.map { try Output.write($0, scale: 1, to: dir.appendingPathComponent("scrolling-horizontal.png")) }
+        check(st.direction == .horizontal && out?.width == frameW + offsets.last!, "horizontal scrolling",
               "\(st.direction) \(out?.width ?? 0)×\(out?.height ?? 0)")
     }
 
@@ -539,7 +540,7 @@ enum SelfTest {
         var stitcher = ScrollStitcher()
         _ = stitcher.add(syntheticPage(width: 600, height: 700))
         let r = stitcher.add(syntheticPage(width: 600, height: 700))
-        check(r == .lost || r == .unchanged, "rolagem: quadro sem relação não é colado", "\(r)")
+        check(r == .lost || r == .unchanged, "scrolling: reject unrelated frames", "\(r)")
     }
 
     private static func testRenderer(_ dir: URL) {
@@ -556,7 +557,7 @@ enum SelfTest {
                        points: stride(from: 0, to: 300, by: 10).map { CGPoint(x: 100 + Double($0), y: 600 + sin(Double($0) / 30) * 40) }),
             Annotation(kind: .highlighter, color: NSColor.systemYellow.cgColor, width: 8, start: .zero, end: .zero,
                        points: [CGPoint(x: 500, y: 560), CGPoint(x: 900, y: 560)]),
-            Annotation(kind: .text, color: red, width: 8, start: CGPoint(x: 520, y: 640), end: .zero, text: "Olá, Printou!", fontSize: 48),
+            Annotation(kind: .text, color: red, width: 8, start: CGPoint(x: 520, y: 640), end: .zero, text: "Hello, Printou!", fontSize: 48),
             Annotation(kind: .counter, color: red, width: 8, start: CGPoint(x: 1000, y: 300), end: .zero, number: 1),
             Annotation(kind: .counter, color: red, width: 8, start: CGPoint(x: 1080, y: 300), end: .zero, number: 2),
             Annotation(kind: .pixelate, color: red, width: 8, start: CGPoint(x: 950, y: 500), end: CGPoint(x: 1150, y: 600)),
@@ -564,66 +565,66 @@ enum SelfTest {
             Annotation(kind: .spotlight, color: red, width: 8, start: CGPoint(x: 80, y: 80), end: CGPoint(x: 520, y: 300)),
         ]
         for a in kinds { doc.add(a) }
-        check(doc.nextCounter == 3, "editor: próximo número do contador")
-        check(doc.canUndo, "editor: desfazer disponível")
+        check(doc.nextCounter == 3, "editor: next counter number")
+        check(doc.canUndo, "editor: undo available")
         doc.undo()
-        check(doc.annotations.count == kinds.count - 1, "editor: desfazer remove o último")
+        check(doc.annotations.count == kinds.count - 1, "editor: undo removes the last annotation")
         doc.redo()
-        check(doc.annotations.count == kinds.count, "editor: refazer recoloca")
+        check(doc.annotations.count == kinds.count, "editor: redo restores the annotation")
 
         guard let full = doc.render() else { check(false, "editor: render"); return }
-        check(full.width == 1200 && full.height == 800, "editor: render no tamanho original")
-        try? Output.write(full, scale: 2, to: dir.appendingPathComponent("anotacoes.png"))
-        check(meanDifference(full, base) > 1, "editor: anotações alteram a imagem")
+        check(full.width == 1200 && full.height == 800, "editor: render at original size")
+        try? Output.write(full, scale: 2, to: dir.appendingPathComponent("annotations.png"))
+        check(meanDifference(full, base) > 1, "editor: annotations change the image")
 
         doc.checkpoint()
         doc.cropRect = CGRect(x: 100, y: 50, width: 500, height: 300)
         let cropped = doc.render()
-        check(cropped?.width == 500 && cropped?.height == 300, "editor: corte")
+        check(cropped?.width == 500 && cropped?.height == 300, "editor: crop")
         doc.undo()
-        check(!doc.isCropped, "editor: desfazer corte")
+        check(!doc.isCropped, "editor: undo crop")
 
         doc.background = EditorBackground(style: .sunset, padding: 40, cornerRadius: 12, shadow: true)
         let framed = doc.render()
-        check(framed?.width == 1200 + 160 && framed?.height == 800 + 160, "editor: ferramenta de fundo", "\(framed?.width ?? 0)×\(framed?.height ?? 0)")
-        if let framed { try? Output.write(framed, scale: 2, to: dir.appendingPathComponent("fundo.png")) }
+        check(framed?.width == 1200 + 160 && framed?.height == 800 + 160, "editor: background tool", "\(framed?.width ?? 0)×\(framed?.height ?? 0)")
+        if let framed { try? Output.write(framed, scale: 2, to: dir.appendingPathComponent("background.png")) }
         doc.background = nil
 
         doc.selectedID = kinds[0].id
         doc.duplicateSelected()
-        check(doc.annotations.count == kinds.count + 1 && doc.selectedID != kinds[0].id, "editor: duplicar objeto (⌘D)")
+        check(doc.annotations.count == kinds.count + 1 && doc.selectedID != kinds[0].id, "editor: duplicate object (⌘D)")
         doc.undo()
         let fresh = EditorDocument(image: base, pixelScale: 2)
         fresh.counterStart = 5
-        check(fresh.nextCounter == 5, "editor: contador começa em 5")
+        check(fresh.nextCounter == 5, "editor: counter starts at 5")
         doc.outputSize = CGSize(width: 600, height: 400)
         let resized = doc.render()
-        check(resized?.width == 600 && resized?.height == 400, "editor: redimensionar", "\(resized?.width ?? 0)×\(resized?.height ?? 0)")
+        check(resized?.width == 600 && resized?.height == 400, "editor: resize", "\(resized?.width ?? 0)×\(resized?.height ?? 0)")
         doc.outputSize = nil
 
-        // Várias imagens: a tela cresce para caber a nova à direita; desfazer volta.
+        // The canvas expands to fit an image added on the right. Undo restores its size.
         let before = doc.fullRect.width
         doc.insertImage(syntheticPage(width: 400, height: 300), scale: 2)
-        check(doc.fullRect.width > before + 380 && doc.annotations.last?.kind == .image, "editor: adicionar imagem ao lado (tela cresce)",
+        check(doc.fullRect.width > before + 380 && doc.annotations.last?.kind == .image, "editor: adding an image on the side expands the canvas",
               "\(Int(before)) → \(Int(doc.fullRect.width))")
-        if let combined = doc.render() { try? Output.write(combined, scale: 2, to: dir.appendingPathComponent("duas-imagens.png")) }
+        if let combined = doc.render() { try? Output.write(combined, scale: 2, to: dir.appendingPathComponent("two-images.png")) }
         doc.undo()
-        check(doc.fullRect.width == before, "editor: desfazer a imagem adicionada")
+        check(doc.fullRect.width == before, "editor: undo adding the image")
 
-        // Projeto editável: salvar e reabrir mantém as anotações.
+        // Saving and reopening an editable project preserves annotations.
         if let project = PrintouProject(doc: doc) {
-            let url = dir.appendingPathComponent("teste.printou")
+            let url = dir.appendingPathComponent("test.printou")
             try? project.write(to: url)
             let reopened = (try? PrintouProject.read(from: url))?.makeDocument()
             check(reopened?.annotations.count == doc.annotations.count && reopened?.annotations.first?.kind == .arrow,
-                  "editor: projeto editável (.printou)", "\(reopened?.annotations.count ?? -1) objetos")
+                  "editor: editable project (.printou)", "\(reopened?.annotations.count ?? -1) objects")
         } else {
-            check(false, "editor: projeto editável (.printou)")
+            check(false, "editor: editable project (.printou)")
         }
 
         let arrow = kinds[0]
-        check(arrow.hitTest(CGPoint(x: 250, y: 180), tolerance: 6), "editor: clique na seta seleciona")
-        check(!arrow.hitTest(CGPoint(x: 250, y: 400), tolerance: 6), "editor: clique longe da seta não seleciona")
+        check(arrow.hitTest(CGPoint(x: 250, y: 180), tolerance: 6), "editor: clicking an arrow selects it")
+        check(!arrow.hitTest(CGPoint(x: 250, y: 400), tolerance: 6), "editor: clicking far from an arrow does not select it")
     }
 
     private static func testOCR() {
@@ -639,9 +640,9 @@ enum SelfTest {
         do {
             let r = try TextRecognizer.recognizeSync(image)
             let ok = r.text.contains("Printou") && r.text.contains("atenção") && r.text.components(separatedBy: "\n").count == 2
-            check(ok, "OCR em português", r.text.replacingOccurrences(of: "\n", with: " | "))
+            check(ok, "Portuguese OCR", r.text.replacingOccurrences(of: "\n", with: " | "))
         } catch {
-            check(false, "OCR em português", error.localizedDescription)
+            check(false, "Portuguese OCR", error.localizedDescription)
         }
     }
 
@@ -650,35 +651,96 @@ enum SelfTest {
         guard let data = Output.encode(image, format: .png, scale: 2),
               let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else {
-            check(false, "PNG com DPI de Retina")
+            check(false, "PNG with Retina DPI")
             return
         }
         let dpi = props[kCGImagePropertyDPIWidth] as? Double ?? 0
-        check(abs(dpi - 144) < 1, "PNG com DPI de Retina", "DPI \(dpi)")
+        check(abs(dpi - 144) < 1, "PNG with Retina DPI", "DPI \(dpi)")
         let jpeg = Output.encode(image, format: .jpeg, scale: 1)
         check((jpeg?.count ?? 0) > 0, "JPEG")
     }
 
     private static func testHotkeyNames() {
         let hk = HotkeyAction.captureArea.defaultHotkey!
-        check(hk.display == "⌃⇧4", "nome do atalho", hk.display)
+        check(hk.display == "⌃⇧4", "shortcut name", hk.display)
         let ids = Set(HotkeyAction.allCases.map(\.carbonID))
-        check(ids.count == HotkeyAction.allCases.count, "IDs de atalho únicos")
+        check(ids.count == HotkeyAction.allCases.count, "unique shortcut IDs")
         let defaults = HotkeyAction.defaults.values.map(\.keyCode)
-        check(Set(defaults).count == defaults.count, "atalhos padrão sem conflito")
+        check(Set(defaults).count == defaults.count, "no conflicts among default shortcuts")
         _ = kVK_ANSI_4
+    }
+
+    private static func testLanguage() {
+        func system(_ languages: String...) -> AppLanguage {
+            AppLanguage.system.resolve(languages)
+        }
+        // The SwiftPM executable has no bundled resources. Read them from the repository instead.
+        guard let resources = Bundle.main.bundleIdentifier == nil ? Bundle(path: "Resources") : .main else {
+            check(false, "localized default filenames", "run the unbundled selftest from the repository root")
+            return
+        }
+        func menuTitle(_ preferences: String...) -> String {
+            let language = AppLanguage.system.resolve(preferences)
+            return resources.localizedString(forKey: "Capture Area", value: nil, table: nil,
+                                             localizations: [Locale.Language(identifier: language.rawValue)])
+        }
+        let title = AppDelegate.action(.captureArea, symbol: "viewfinder").title
+        check(system("en-US") == .english && menuTitle("en-US") == "Capture Area" && title == (AppLanguage.current == .english
+              ? "Capture Area" : "Capturar \u{e1}rea"), "English menu", title)
+        check(system("pt-BR") == .portuguese && system("pt-PT") == .portuguese
+              && menuTitle("pt-BR") == "Capturar \u{e1}rea" && menuTitle("pt-PT") == "Capturar \u{e1}rea",
+              "Portuguese variants")
+        check(system("es-ES") == .english && system("fr-FR", "pt-BR") == .portuguese
+              && menuTitle("es-ES") == "Capture Area" && menuTitle("fr-FR", "pt-BR") == "Capturar \u{e1}rea"
+              && system() == .english, "unsupported languages")
+        check(AppLanguage.english.resolve(["pt-BR"]) == .english
+              && AppLanguage.portuguese.resolve(["en"]) == .portuguese
+              && system("en-GB", "pt-BR") == .english, "language precedence")
+
+        let manifest = RecordingManifest(segments: [], asGIF: false, scale: 1)
+        manifest.save()
+        let path = Output.tempFolder.appendingPathComponent("Recuperar/\(manifest.id.uuidString).json")
+        check(FileManager.default.fileExists(atPath: path.path)
+              && RecordingManifest.pending().contains { $0.id == manifest.id }, "recording recovery folder")
+        manifest.remove()
+
+        let suite = "PrintouTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var valid = AppLanguage.saved(in: defaults, domain: suite) == .system
+        for (choice, value) in [(AppLanguage.english, ["en"] as [String]?), (.portuguese, ["pt-BR"]), (.system, nil)] {
+            choice.save(in: defaults)
+            let stored = defaults.persistentDomain(forName: suite)?["AppleLanguages"]
+            valid = valid && (value == nil ? stored == nil : stored as? [String] == value)
+                && AppLanguage.saved(in: defaults, domain: suite) == choice
+        }
+        check(valid, "app language defaults")
+
+        let date = Calendar(identifier: .gregorian).date(from:
+            DateComponents(year: 2026, month: 12, day: 18, hour: 10, minute: 5, second: 9))!
+        func name(_ pattern: String) -> String {
+            Output.baseName(pattern: pattern, date: date, app: "Safari")
+        }
+        check(name(Output.defaultPattern(for: .english, bundle: resources)) == "Printou 2026-12-18 at 10.05.09"
+              && name(Output.defaultPattern(for: .portuguese, bundle: resources)) == "Printou 2026-12-18 \u{e0}s 10.05.09",
+              "localized default filenames")
+        check(name("Shot {data} {hora}") == "Shot 2026-12-18 10.05.09"
+              && name("Shot {date} {time} {app}") == "Shot 2026-12-18 10.05.09 Safari"
+              && name("{data} {time} {hora}") == "2026-12-18 10.05.09 10.05.09", "filename tokens")
     }
 
     private static func testSettings() {
         let s = Settings.shared
+        let hadPattern = UserDefaults.standard.object(forKey: "fileNamePattern") != nil
         let old = s.fileNamePattern
-        s.fileNamePattern = "Tela {data}"
+        s.fileNamePattern = "Screen {data}"
         let name = Output.baseName(date: Date(timeIntervalSince1970: 0))
-        check(name.hasPrefix("Tela 19"), "ajustes: padrão do nome do arquivo", name)
+        check(name.hasPrefix("Screen 19"), "settings: filename pattern", name)
         s.fileNamePattern = old
+        if !hadPattern { UserDefaults.standard.removeObject(forKey: "fileNamePattern") }
         let oldFormat = s.imageFormat
         s.imageFormat = .heic
-        check(UserDefaults.standard.string(forKey: "imageFormat") == "heic" && s.imageFormat == .heic, "ajustes: opção salva no UserDefaults")
+        check(UserDefaults.standard.string(forKey: "imageFormat") == "heic" && s.imageFormat == .heic, "settings: persist option in UserDefaults")
         s.imageFormat = oldFormat
         let image = syntheticPage(width: 300, height: 200)
         check((Output.encode(image, format: .heic, scale: 2)?.count ?? 0) > 0, "HEIC")
@@ -686,18 +748,18 @@ enum SelfTest {
         s.addBorder = true
         s.scaleRetinaTo1x = true
         let (processed, newScale) = ImagePostProcess.apply(image, scale: 2)
-        check(processed.width == 150 && newScale == 1, "ajustes: reduzir Retina para 1x", "\(processed.width) px")
+        check(processed.width == 150 && newScale == 1, "settings: scale Retina to 1x", "\(processed.width) px")
         s.addBorder = oldBorder
         s.scaleRetinaTo1x = oldScale
 
         let oldPresets = s.backgroundPresets, oldAuto = s.autoBackgroundPreset
-        s.backgroundPresets = [BackgroundPreset(name: "Teste", style: .ocean, padding: 10, cornerRadius: 4, shadow: false)]
-        s.autoBackgroundPreset = "Teste"
+        s.backgroundPresets = [BackgroundPreset(name: "Test", style: .ocean, padding: 10, cornerRadius: 4, shadow: false)]
+        s.autoBackgroundPreset = "Test"
         let (auto, _) = ImagePostProcess.apply(image, scale: 1)
-        check(auto.width == 320 && auto.height == 220, "ajustes: fundo automático em todas as capturas", "\(auto.width)×\(auto.height)")
+        check(auto.width == 320 && auto.height == 220, "settings: automatic background on all captures", "\(auto.width)×\(auto.height)")
         s.backgroundPresets = oldPresets
         s.autoBackgroundPreset = oldAuto
-        check(NSColor(hex: "#FF8000")?.hexString == "#FF8000", "minhas cores: hex")
+        check(NSColor(hex: "#FF8000")?.hexString == "#FF8000", "my colors: hex")
     }
 
     private static func key(_ code: Int, _ flags: CGEventFlags = []) -> KeystrokeFormatter.Stroke? {
@@ -708,32 +770,32 @@ enum SelfTest {
 
     private static func testKeystrokes() {
         let copy = key(kVK_ANSI_C, .maskCommand)
-        check(copy?.text == "⌘C" && copy?.isShortcut == true, "teclas: ⌘C", copy?.text ?? "nil")
+        check(copy?.text == "⌘C" && copy?.isShortcut == true, "keys: ⌘C", copy?.text ?? "nil")
         let shot = key(kVK_ANSI_4, [.maskCommand, .maskShift])
-        check(shot?.text == "⇧⌘4", "teclas: ⇧⌘4", shot?.text ?? "nil")
+        check(shot?.text == "⇧⌘4", "keys: ⇧⌘4", shot?.text ?? "nil")
         let ret = key(kVK_Return)
-        check(ret?.text == "↩", "teclas: Enter", ret?.text ?? "nil")
+        check(ret?.text == "↩", "keys: Return", ret?.text ?? "nil")
         let plain = key(kVK_ANSI_A)
-        check(plain?.isShortcut == false && plain?.text.lowercased() == "a", "teclas: digitação comum", plain?.text ?? "nil")
+        check(plain?.isShortcut == false && plain?.text.lowercased() == "a", "keys: plain typing", plain?.text ?? "nil")
 
         let model = InputOverlayModel()
         model.add(KeystrokeFormatter.Stroke(text: "o", isShortcut: false), mode: .shortcuts)
-        check(!model.keysVisible, "teclas: modo 'só atalhos' ignora digitação")
+        check(!model.keysVisible, "keys: shortcuts-only mode ignores typing")
         model.add(KeystrokeFormatter.Stroke(text: "o", isShortcut: false), mode: .all)
         model.add(KeystrokeFormatter.Stroke(text: "i", isShortcut: false), mode: .all)
-        check(model.keys == "oi", "teclas: digitação acumula", model.keys)
+        check(model.keys == "oi", "keys: consecutive keystrokes accumulate", model.keys)
         model.add(KeystrokeFormatter.Stroke(text: "⌘S", isShortcut: true), mode: .all)
-        check(model.keys == "⌘S", "teclas: atalho substitui", model.keys)
+        check(model.keys == "⌘S", "keys: shortcut replaces the current text", model.keys)
     }
 
-    /// Gera um vídeo de 2 s, corta um trecho, exporta sem áudio em 720p e gera GIF.
+    /// Render the menu bar icon and check the center dot and ink coverage.
     private static func testBrandMark(_ dir: URL) {
         let icon = BrandMark.statusBarImage()
-        check(icon.isTemplate && icon.size == NSSize(width: 18, height: 18), "ícone da barra de menus: é template de 18 pt")
+        check(icon.isTemplate && icon.size == NSSize(width: 18, height: 18), "menu bar icon: 18 pt template")
         let px = 72 // 4x
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
-            check(false, "ícone da barra de menus: renderiza"); return
+            check(false, "menu bar icon: render"); return
         }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
@@ -742,42 +804,42 @@ enum SelfTest {
         var inked = 0, centerInk = false
         for y in 0..<px { for x in 0..<px where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 { inked += 1 } }
         centerInk = (rep.colorAt(x: px / 2, y: px / 2)?.alphaComponent ?? 0) > 0.5
-        check(inked > 150 && inked < px * px / 3, "ícone da barra de menus: tem desenho (cantos e ponto)", "\(inked) px")
-        check(centerInk, "ícone da barra de menus: o ponto do centro está lá")
-        if let data = rep.representation(using: .png, properties: [:]) { try? data.write(to: dir.appendingPathComponent("icone-barra-de-menus.png")) }
+        check(inked > 150 && inked < px * px / 3, "menu bar icon: corners and dot", "\(inked) px")
+        check(centerInk, "menu bar icon: center dot visible")
+        if let data = rep.representation(using: .png, properties: [:]) { try? data.write(to: dir.appendingPathComponent("menu-bar-icon.png")) }
     }
 
     private static func testWelcome() {
         let suite = UserDefaults(suiteName: "printou.selftest.welcome")!
         suite.removePersistentDomain(forName: "printou.selftest.welcome")
-        check(Welcome.shouldShow(defaults: suite), "boas-vindas: aparece na primeira abertura")
+        check(Welcome.shouldShow(defaults: suite), "welcome: appears on first launch")
         Welcome.markShown(defaults: suite)
-        check(!Welcome.shouldShow(defaults: suite), "boas-vindas: não volta depois de vista")
+        check(!Welcome.shouldShow(defaults: suite), "welcome: stays hidden once seen")
         suite.removePersistentDomain(forName: "printou.selftest.welcome")
         let missing = Welcome.featuredShortcuts.filter { HotkeyAction.defaults[$0] == nil }
-        check(missing.isEmpty, "boas-vindas: os atalhos em destaque têm tecla padrão", missing.map(\.rawValue).joined(separator: ", "))
+        check(missing.isEmpty, "welcome: featured shortcuts have default keys", missing.map(\.rawValue).joined(separator: ", "))
     }
 
     private static func testTimeline() {
         var t = EditTimeline(duration: 10)
-        check(!t.hasEdits && t.keptRanges() == [0...10], "cortes: começa com o vídeo inteiro")
-        check(t.split(at: 0.05) == nil && t.split(at: 9.95) == nil, "cortes: recusa dividir colado na borda")
+        check(!t.hasEdits && t.keptRanges() == [0...10], "cuts: start with the full video")
+        check(t.split(at: 0.05) == nil && t.split(at: 9.95) == nil, "cuts: reject splits close to the edges")
         let b = t.split(at: 3)!, _ = t.split(at: 6)
-        check(t.pieces.count == 3 && t.pieces[1].start == 3 && t.pieces[1].end == 6, "cortes: dividir no cursor")
+        check(t.pieces.count == 3 && t.pieces[1].start == 3 && t.pieces[1].end == 6, "cuts: split at the playhead")
         t.toggleRemoved(id: t.pieces[1].id)
-        check(t.keptRanges() == [0...3, 6...10], "cortes: remover o meio", "\(t.keptRanges())")
-        check(t.piece(id: b)?.removed == true, "cortes: pedaço removido marcado")
-        check(t.skipTarget(from: 4) == 6 && t.skipTarget(from: 2) == nil && t.skipTarget(from: 7) == nil, "cortes: pula só o removido")
-        check(t.keptRanges(in: 1...8) == [1...3, 6...8], "cortes: respeita o corte de início e fim", "\(t.keptRanges(in: 1...8))")
+        check(t.keptRanges() == [0...3, 6...10], "cuts: remove the middle", "\(t.keptRanges())")
+        check(t.piece(id: b)?.removed == true, "cuts: mark the removed segment")
+        check(t.skipTarget(from: 4) == 6 && t.skipTarget(from: 2) == nil && t.skipTarget(from: 7) == nil, "cuts: skip only removed segments")
+        check(t.keptRanges(in: 1...8) == [1...3, 6...8], "cuts: respect start and end trim", "\(t.keptRanges(in: 1...8))")
         t.toggleRemoved(id: t.pieces[0].id)
         t.toggleRemoved(id: t.pieces[1].id)
-        check(t.keptRanges() == [3...10] && t.skipTarget(from: 1) == 3, "cortes: remover vizinhos e restaurar")
+        check(t.keptRanges() == [3...10] && t.skipTarget(from: 1) == 3, "cuts: remove adjacent segments and restore one")
         t.restoreAll()
-        check(t.keptRanges() == [0...10], "cortes: restaurar tudo junta os vizinhos")
+        check(t.keptRanges() == [0...10], "cuts: restoring all merges adjacent segments")
         t.reset()
-        check(t.pieces.count == 1, "cortes: desfazer volta ao inteiro")
+        check(t.pieces.count == 1, "cuts: undo restores the entire video")
 
-        // Zoom e eventos depois de remover 3–6 s.
+        // Remap zoom and events after removing seconds 3 through 6.
         let kept: [ClosedRange<Double>] = [0...3, 6...10]
         let spanning = ZoomSegment(start: 2, end: 8)
         let inside = ZoomSegment(start: 4, end: 5)
@@ -785,16 +847,16 @@ enum SelfTest {
         let mapped = [spanning, inside, after].remapped(keeping: kept)
         let ok = mapped.count == 2 && mapped[0].id == spanning.id && mapped[0].start == 2 && mapped[0].end == 5
             && mapped[1].id == after.id && mapped[1].start == 4 && mapped[1].end == 6
-        check(ok, "cortes: zoom atravessa o corte como um só, o removido some", mapped.map { String(format: "%.1f–%.1f", $0.start, $0.end) }.joined(separator: ", "))
+        check(ok, "cuts: preserve zoom across a cut and omit removed zooms", mapped.map { String(format: "%.1f–%.1f", $0.start, $0.end) }.joined(separator: ", "))
         var ev = StudioEvents()
         ev.clicks = [.init(t: 1, x: 0.1, y: 0.1, right: false), .init(t: 4, x: 0.5, y: 0.5, right: false), .init(t: 7, x: 0.9, y: 0.9, right: false)]
         let evMapped = ev.remapped(keeping: kept)
-        check(evMapped.clicks.map(\.t) == [1, 4], "cortes: cliques seguem o novo tempo", "\(evMapped.clicks.map(\.t))")
+        check(evMapped.clicks.map(\.t) == [1, 4], "cuts: clicks follow the edited timeline", "\(evMapped.clicks.map(\.t))")
     }
 
     private static func testVideo(_ dir: URL) {
-        let source = dir.appendingPathComponent("video-teste.mp4")
-        let trimmed = dir.appendingPathComponent("video-cortado.mp4")
+        let source = dir.appendingPathComponent("video-test.mp4")
+        let trimmed = dir.appendingPathComponent("video-trimmed.mp4")
         let gif = dir.appendingPathComponent("video.gif")
         let sema = DispatchSemaphore(value: 0)
         var report: [(Bool, String, String)] = []
@@ -804,60 +866,60 @@ enum SelfTest {
                 let range = CMTimeRange(start: CMTime(seconds: 0.5, preferredTimescale: 600), end: CMTime(seconds: 1.5, preferredTimescale: 600))
                 try await VideoExporter.export(source: source, range: range, resolution: .p720, muted: true, to: trimmed)
                 let duration = try await AVURLAsset(url: trimmed).load(.duration).seconds
-                report.append((abs(duration - 1.0) < 0.1, "vídeo: corte de 1 s", String(format: "%.2f s", duration)))
+                report.append((abs(duration - 1.0) < 0.1, "video: 1 s trim", String(format: "%.2f s", duration)))
                 try await GIFExporter.export(video: source, to: gif, fps: 10, maxWidth: 320, range: range)
                 let frames = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
-                report.append((frames == 10, "vídeo: GIF do trecho", "\(frames) quadros"))
+                report.append((frames == 10, "video: GIF from trimmed clip", "\(frames) frames"))
                 let thumb = await VideoThumbnail.make(for: source)
-                report.append((thumb != nil, "vídeo: miniatura", ""))
-                // Pausar = trechos; no fim eles são juntados.
-                let joined = dir.appendingPathComponent("video-juntado.mp4")
+                report.append((thumb != nil, "video: thumbnail", ""))
+                // Pausing creates separate segments that are joined at the end.
+                let joined = dir.appendingPathComponent("video-joined.mp4")
                 try await VideoExporter.concatenate([source, trimmed], to: joined)
                 let total = try await AVURLAsset(url: joined).load(.duration).seconds
-                report.append((abs(total - 3.0) < 0.15, "vídeo: juntar trechos (pausa)", String(format: "%.2f s", total)))
+                report.append((abs(total - 3.0) < 0.15, "video: join paused segments", String(format: "%.2f s", total)))
 
-                // Cortes: tira o meio (0,5–1,0 s) de um vídeo de 2 s e fica com 1,5 s.
-                let cut = dir.appendingPathComponent("video-sem-meio.mp4")
+                // Removing 0.5–1.0 s from a 2 s video leaves 1.5 s.
+                let cut = dir.appendingPathComponent("video-cut.mp4")
                 func span(_ a: Double, _ b: Double) -> CMTimeRange {
                     CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600), end: CMTime(seconds: b, preferredTimescale: 600))
                 }
                 try await VideoExporter.export(source: source, ranges: [span(0, 0.5), span(1.0, 2.0)], resolution: .original, muted: true, to: cut)
                 let cutDuration = try await AVURLAsset(url: cut).load(.duration).seconds
-                report.append((abs(cutDuration - 1.5) < 0.1, "cortes: exporta sem o trecho removido", String(format: "%.2f s", cutDuration)))
+                report.append((abs(cutDuration - 1.5) < 0.1, "cuts: export without the removed segment", String(format: "%.2f s", cutDuration)))
                 let comp = try await VideoExporter.composition(source: source, ranges: [span(0, 0.5), span(1.0, 2.0)], muted: true)
-                let cutGif = dir.appendingPathComponent("video-sem-meio.gif")
+                let cutGif = dir.appendingPathComponent("video-cut.gif")
                 try await GIFExporter.export(asset: comp, to: cutGif, fps: 10, maxWidth: 320)
                 let cutFrames = CGImageSourceCreateWithURL(cutGif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
-                report.append((abs(cutFrames - 15) <= 1, "cortes: GIF sem o trecho removido", "\(cutFrames) quadros"))
+                report.append((abs(cutFrames - 15) <= 1, "cuts: GIF without the removed segment", "\(cutFrames) frames"))
 
-                // Recuperação: um trecho íntegro e um truncado (como fica depois de um travamento).
-                let broken = dir.appendingPathComponent("video-truncado.mp4")
+                // Recovery after a simulated crash with one intact and one truncated segment.
+                let broken = dir.appendingPathComponent("video-truncated.mp4")
                 let whole = try Data(contentsOf: source)
                 try whole.prefix(whole.count / 2).write(to: broken)
-                let manifest = RecordingManifest(segments: [source.path, broken.path, dir.appendingPathComponent("sumiu.mp4").path],
+                let manifest = RecordingManifest(segments: [source.path, broken.path, dir.appendingPathComponent("missing.mp4").path],
                                                  asGIF: false, scale: 2)
                 manifest.save()
                 let found = RecordingManifest.pending().contains { $0.id == manifest.id }
-                report.append((found, "recuperação: manifesto gravado e relido", ""))
+                report.append((found, "recovery: write and read manifest", ""))
                 let result = await RecordingRecovery.classify(manifest)
                 report.append((result.playable.count == 1 && result.broken.count == 1 && result.playable[0].url.path == source.path,
-                               "recuperação: separa trecho íntegro do truncado",
-                               "\(result.playable.count) ok, \(result.broken.count) truncado"))
+                               "recovery: separate intact and truncated segments",
+                               "\(result.playable.count) ok, \(result.broken.count) truncated"))
                 manifest.remove()
-                report.append((!RecordingManifest.pending().contains { $0.id == manifest.id }, "recuperação: manifesto removido", ""))
+                report.append((!RecordingManifest.pending().contains { $0.id == manifest.id }, "recovery: remove manifest", ""))
                 let free = DiskSpace.available()
-                report.append((free != nil && free! > 0, "disco: espaço livre lido", free.map(DiskSpace.text) ?? "nil"))
+                report.append((free != nil && free! > 0, "disk: read free space", free.map(DiskSpace.text) ?? "nil"))
 
-                // Studio: cliques → trechos de zoom → exportação com zoom.
+                // Studio: clicks → zoom segments → zoomed export.
                 var ev = StudioEvents()
                 ev.moves = stride(from: 0.0, through: 2.0, by: 1.0 / 30).map { .init(t: $0, x: 0.8, y: 0.3) }
                 ev.clicks = [.init(t: 0.9, x: 0.8, y: 0.3, right: false)]
                 let segs = SmartZoomAnalyzer.segments(for: ev, duration: 2)
-                report.append((segs.count == 1 && segs[0].start < 0.9 && segs[0].end > 0.9, "studio: zoom automático no clique",
+                report.append((segs.count == 1 && segs[0].start < 0.9 && segs[0].end > 0.9, "studio: automatic zoom on click",
                                segs.map { String(format: "%.2f–%.2f %.1f×", $0.start, $0.end, $0.scale) }.joined(separator: ", ")))
                 let path = CameraPath(segments: segs, events: ev, duration: 2, fps: 30)
                 let r = path.visibleRect(at: 1.4)
-                report.append((r.width < 0.75 && r.minX >= 0 && r.maxX <= 1.0001 && r.midX > 0.5, "studio: câmera segue o cursor",
+                report.append((r.width < 0.75 && r.minX >= 0 && r.maxX <= 1.0001 && r.midX > 0.5, "studio: camera follows cursor",
                                String(format: "x %.2f–%.2f", r.minX, r.maxX)))
                 let zoomed = dir.appendingPathComponent("video-zoom.mp4")
                 try await VideoExporter.export(source: source, range: CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)),
@@ -866,11 +928,11 @@ enum SelfTest {
                 let g2 = AVAssetImageGenerator(asset: AVURLAsset(url: zoomed)); g2.requestedTimeToleranceBefore = .zero; g2.requestedTimeToleranceAfter = .zero
                 let at = CMTime(seconds: 1.4, preferredTimescale: 600)
                 let a = try await g1.image(at: at).image, b = try await g2.image(at: at).image
-                try? Output.write(b, scale: 1, to: dir.appendingPathComponent("quadro-zoom.png"))
-                report.append((b.width == a.width && meanDifference(a, b) > 2, "studio: exportação com zoom",
-                               String(format: "diferença %.1f", meanDifference(a, b))))
+                try? Output.write(b, scale: 1, to: dir.appendingPathComponent("zoom-frame.png"))
+                report.append((b.width == a.width && meanDifference(a, b) > 2, "studio: zoomed export",
+                               String(format: "difference %.1f", meanDifference(a, b))))
             } catch {
-                report.append((false, "vídeo", error.localizedDescription))
+                report.append((false, "video", error.localizedDescription))
             }
             sema.signal()
         }

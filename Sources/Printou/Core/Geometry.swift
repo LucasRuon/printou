@@ -5,10 +5,10 @@ extension NSScreen {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
     }
 
-    /// Altura da tela principal (a que tem a barra de menus), usada para converter coordenadas.
+    /// Height of the primary display (with the menu bar) for coordinate conversion.
     static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
-    /// Frame em coordenadas globais do Quartz (origem no canto superior esquerdo da tela principal).
+    /// Global Quartz frame with origin at the primary display's top left.
     var cgFrame: CGRect {
         CGRect(x: frame.minX, y: NSScreen.primaryHeight - frame.maxY, width: frame.width, height: frame.height)
     }
@@ -22,7 +22,7 @@ extension NSScreen {
         screens.first { $0.displayID == displayID }
     }
 
-    /// Converte um retângulo em pontos, com origem no topo esquerdo desta tela, para coordenadas globais do Cocoa.
+    /// Convert points relative to this display's top left to global Cocoa coordinates.
     func cocoaRect(fromTopLeft r: CGRect) -> CGRect {
         CGRect(x: frame.minX + r.minX, y: frame.maxY - r.maxY, width: r.width, height: r.height)
     }
@@ -55,7 +55,7 @@ extension CGImage {
     }
 }
 
-/// Desenha uma CGImage num contexto cujo eixo Y aponta para baixo (origem no topo esquerdo).
+/// Draw a CGImage in a top-left context with Y pointing down.
 func drawImageTopLeft(_ image: CGImage, in rect: CGRect, ctx: CGContext) {
     ctx.saveGState()
     ctx.translateBy(x: rect.minX, y: rect.maxY)
@@ -64,7 +64,7 @@ func drawImageTopLeft(_ image: CGImage, in rect: CGRect, ctx: CGContext) {
     ctx.restoreGState()
 }
 
-/// Cria um contexto RGBA com origem no topo esquerdo.
+/// Create an RGBA context with a top-left origin.
 func makeTopLeftContext(width: Int, height: Int) -> CGContext? {
     guard let ctx = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

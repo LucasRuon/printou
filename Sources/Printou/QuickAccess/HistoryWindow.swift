@@ -2,7 +2,7 @@ import AppKit
 import QuickLookThumbnailing
 import SwiftUI
 
-/// Janela "Histórico de capturas": tudo o que foi salvo e as capturas temporárias recentes.
+/// Capture History shows saved files and recent temporary captures.
 @MainActor
 final class HistoryWindowController: NSWindowController, NSWindowDelegate {
     private static var shared: HistoryWindowController?
@@ -24,7 +24,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate {
     private init() {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Histórico de capturas"
+        window.title = String(localized: "Capture History")
         window.minSize = CGSize(width: 560, height: 380)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -79,7 +79,7 @@ final class HistoryModel: ObservableObject {
         }
     }
 
-    // Ações
+    // Actions
     func open(_ e: Entry) {
         if e.isVideo || e.url.pathExtension.lowercased() == "gif" {
             AppDelegate.openFile(e.url, showQuickAccess: false)
@@ -92,7 +92,7 @@ final class HistoryModel: ObservableObject {
 
     func copy(_ e: Entry) {
         Output.copyFileToPasteboard(e.url)
-        HUD.show("Copiado")
+        HUD.show(String(localized: "Copied"))
     }
 
     func reveal(_ e: Entry) { NSWorkspace.shared.activateFileViewerSelecting([e.url]) }
@@ -104,10 +104,10 @@ final class HistoryModel: ObservableObject {
 
     func clearAll() {
         let alert = NSAlert()
-        alert.messageText = "Limpar o histórico?"
-        alert.informativeText = "As capturas temporárias (não salvas) vão para o Lixo. Os arquivos salvos na pasta de capturas continuam lá, só saem da lista."
-        alert.addButton(withTitle: "Limpar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.messageText = String(localized: "Clear history?")
+        alert.informativeText = String(localized: "Temporary captures will move to the Trash. Saved files will stay in your captures folder and disappear from this list.")
+        alert.addButton(withTitle: String(localized: "Clear"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         for e in entries where !e.saved { try? FileManager.default.trashItem(at: e.url, resultingItemURL: nil) }
         History.clear()
@@ -122,8 +122,8 @@ private struct HistoryView: View {
     var body: some View {
         Group {
             if model.entries.isEmpty {
-                ContentUnavailableView("Nenhuma captura ainda", systemImage: "clock.arrow.circlepath",
-                                       description: Text("As capturas aparecem aqui por \(Settings.shared.historyDays) dia(s) ou até você limpar."))
+                ContentUnavailableView(String(localized: "No captures yet"), systemImage: "clock.arrow.circlepath",
+                                       description: Text(String(format: String(localized: "Captures appear here for %@ day(s) or until you clear history."), String(Settings.shared.historyDays))))
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 18) {
@@ -131,12 +131,12 @@ private struct HistoryView: View {
                             HistoryCell(entry: e, thumbnail: model.thumbnails[e.url])
                                 .onTapGesture(count: 2) { model.open(e) }
                                 .contextMenu {
-                                    Button("Abrir") { model.open(e) }
-                                    Button("Mostrar no acesso rápido") { model.restore(e) }
-                                    Button("Copiar") { model.copy(e) }
-                                    Button("Mostrar no Finder") { model.reveal(e) }
+                                    Button(String(localized: "Open")) { model.open(e) }
+                                    Button(String(localized: "Show in Quick Access")) { model.restore(e) }
+                                    Button(String(localized: "Copy")) { model.copy(e) }
+                                    Button(String(localized: "Show in Finder")) { model.reveal(e) }
                                     Divider()
-                                    Button("Mover para o Lixo", role: .destructive) { model.trash(e) }
+                                    Button(String(localized: "Move to Trash"), role: .destructive) { model.trash(e) }
                                 }
                                 .onDrag { NSItemProvider(contentsOf: e.url) ?? NSItemProvider() }
                         }
@@ -145,13 +145,13 @@ private struct HistoryView: View {
                 }
             }
         }
-        .searchable(text: $model.filter, prompt: "Buscar pelo nome")
+        .searchable(text: $model.filter, prompt: String(localized: "Search by name"))
         .toolbar {
             ToolbarItem {
-                Button("Abrir pasta", systemImage: "folder") { NSWorkspace.shared.open(Settings.shared.saveFolder) }
+                Button(String(localized: "Open Folder"), systemImage: "folder") { NSWorkspace.shared.open(Settings.shared.saveFolder) }
             }
             ToolbarItem {
-                Button("Limpar histórico…", systemImage: "trash") { model.clearAll() }.disabled(model.entries.isEmpty)
+                Button(String(localized: "Clear History…"), systemImage: "trash") { model.clearAll() }.disabled(model.entries.isEmpty)
             }
         }
     }
@@ -178,7 +178,7 @@ private struct HistoryCell: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 if !entry.saved {
-                    Text("Temporária").font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
+                    Text(String(localized: "Temporary")).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
                         .glassEffect(.regular, in: .capsule).padding(6)
                 }
             }

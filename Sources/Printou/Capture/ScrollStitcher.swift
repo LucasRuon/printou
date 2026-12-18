@@ -1,12 +1,12 @@
 import CoreGraphics
 import Foundation
 
-/// Junta quadros de uma área que está sendo rolada numa imagem alta.
+/// Stitch scrolling frames into a tall image.
 ///
-/// Cada quadro vira uma "assinatura": o brilho médio de cada linha dividido em `bins` faixas.
-/// Para achar quanto o conteúdo subiu entre dois quadros, testamos cada deslocamento `d` e
-/// comparamos as linhas com mais detalhe do quadro novo com as linhas `d` pixels abaixo no anterior.
-/// A média aparada (descarta as 30% piores) tolera cabeçalhos fixos.
+/// Each frame's signature stores average row brightness across `bins` bands.
+/// For each candidate displacement d, compare high-detail rows of the new frame
+/// with rows d pixels below them in the previous frame.
+/// Discard the worst 30% before averaging to tolerate fixed headers.
 struct ScrollStitcher {
     static let bins = 64
 
@@ -62,7 +62,7 @@ struct ScrollStitcher {
         return ctx.makeImage()
     }
 
-    /// Versão reduzida da imagem montada até agora (`scale` entre 0 e 1), para a prévia ao vivo.
+    /// Scaled copy of the current composite for live preview (scale between 0 and 1).
     func preview(scale: CGFloat) -> CGImage? {
         guard !slices.isEmpty, scale > 0 else { return nil }
         let w = max(1, Int((CGFloat(width) * scale).rounded()))
@@ -81,7 +81,7 @@ struct ScrollStitcher {
         return ctx.makeImage()
     }
 
-    // MARK: Algoritmo
+    // MARK: Algorithm
 
     static func signature(_ image: CGImage) -> [Float] {
         let w = image.width, h = image.height
@@ -108,12 +108,12 @@ struct ScrollStitcher {
         return sig
     }
 
-    /// Deslocamento (em linhas) que o conteúdo subiu de `prev` para `next`. `nil` se não houver correspondência.
+    /// Upward displacement in rows between frames, or nil if there is no match.
     static func findOffset(prev: [Float], next: [Float], rows h: Int) -> Int? {
         let b = bins
         guard h > 20, prev.count == b * h, next.count == b * h else { return nil }
 
-        // Linhas do quadro novo com mais detalhe (bordas horizontais e verticais).
+        // New frame rows with the strongest horizontal and vertical edges.
         let lo = Int(Double(h) * 0.05), hi = Int(Double(h) * 0.95) - 1
         var energy: [(row: Int, e: Float)] = []
         energy.reserveCapacity(hi - lo)
@@ -127,7 +127,7 @@ struct ScrollStitcher {
             }
         }
         energy.sort { $0.e > $1.e }
-        guard let top = energy.first, top.e > Float(b) * 0.5 else { return 0 } // área lisa: sem como medir
+        guard let top = energy.first, top.e > Float(b) * 0.5 else { return 0 } // uniform area, no measurable detail
         let candidates = energy.prefix(160).map(\.row)
 
         var best = (d: 0, score: Float.infinity)
@@ -158,8 +158,8 @@ struct ScrollStitcher {
     }
 }
 
-/// Rolagem em qualquer direção: decide no segundo quadro se é vertical ou horizontal.
-/// Na horizontal, gira os quadros 90° e reaproveita o algoritmo vertical.
+/// Infer the scrolling axis on the second frame.
+/// Rotate horizontal frames by 90° to reuse the vertical algorithm.
 struct DirectionalStitcher {
     enum Direction { case undecided, vertical, horizontal }
 
@@ -200,7 +200,7 @@ struct DirectionalStitcher {
                 direction = .vertical
                 return rv
             }
-            // Tenta na horizontal.
+            // Try horizontal scrolling.
             if let r0 = Self.rotate(first, clockwise: true), let r1 = Self.rotate(image, clockwise: true) {
                 var h = ScrollStitcher()
                 h.maxHeight = maxLength
@@ -223,7 +223,7 @@ struct DirectionalStitcher {
         }
     }
 
-    /// Prévia que cabe em `maxPixels` (largura × altura da imagem final), sem ampliar.
+    /// Fit the final preview within maxPixels without upscaling.
     func preview(fitting maxPixels: CGSize) -> CGImage? {
         switch direction {
         case .horizontal:
@@ -239,13 +239,13 @@ struct DirectionalStitcher {
         }
     }
 
-    /// Gira 90°. `clockwise`: o que estava à direita passa para baixo.
+    /// Rotate 90°. Clockwise moves the right edge to the bottom.
     static func rotate(_ image: CGImage, clockwise: Bool) -> CGImage? {
         let w = image.width, h = image.height
         guard let ctx = CGContext(data: nil, width: h, height: w, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // Contexto com origem embaixo à esquerda.
+        // Context with a bottom-left origin.
         if clockwise {
             ctx.translateBy(x: 0, y: CGFloat(w))
             ctx.rotate(by: -.pi / 2)

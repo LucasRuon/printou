@@ -9,7 +9,7 @@ enum VideoResolution: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .original: "Original"
+        case .original: String(localized: "Original")
         case .p1080: "1080p"
         case .p720: "720p"
         }
@@ -31,7 +31,7 @@ enum VideoResolution: String, CaseIterable, Identifiable {
 }
 
 enum VideoExporter {
-    /// Junta trechos (pausas da gravação) num vídeo só, sem recodificar.
+    /// Join recording segments across pauses without re-encoding.
     static func concatenate(_ urls: [URL], to dest: URL) async throws {
         let composition = AVMutableComposition()
         var cursor = CMTime.zero
@@ -58,19 +58,19 @@ enum VideoExporter {
             cursor = CMTimeAdd(cursor, duration)
         }
         guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
-            throw NSError(domain: "Printou", code: 12, userInfo: [NSLocalizedDescriptionKey: "Não consegui preparar a junção."])
+            throw NSError(domain: "Printou", code: 12, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn’t prepare to join segments.")])
         }
         try? FileManager.default.removeItem(at: dest)
         try await session.export(to: dest, as: .mp4)
     }
 
-    /// Monta um vídeo só com os trechos `ranges` (tempo do original), um depois do outro.
+    /// Concatenate the selected ranges in original video time.
     static func composition(source: URL, ranges: [CMTimeRange], muted: Bool) async throws -> AVMutableComposition {
         let asset = AVURLAsset(url: source)
         let composition = AVMutableComposition()
         guard let video = try await asset.loadTracks(withMediaType: .video).first,
               let compVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw NSError(domain: "Printou", code: 10, userInfo: [NSLocalizedDescriptionKey: "O vídeo não tem imagem."])
+            throw NSError(domain: "Printou", code: 10, userInfo: [NSLocalizedDescriptionKey: String(localized: "The video has no video track.")])
         }
         compVideo.preferredTransform = try await video.load(.preferredTransform)
         let audios = muted ? [] : try await asset.loadTracks(withMediaType: .audio)
@@ -88,18 +88,18 @@ enum VideoExporter {
         ranges.map { $0.start.seconds...$0.end.seconds }
     }
 
-    /// Exporta o trecho `range` em MP4, opcionalmente sem áudio e numa resolução menor.
+    /// Export a range to MP4, optionally muting or downscaling it.
     static func export(source: URL, range: CMTimeRange, resolution: VideoResolution, muted: Bool, to dest: URL,
                        zoom: [ZoomSegment] = [], events: StudioEvents? = nil) async throws {
         try await export(source: source, ranges: [range], resolution: resolution, muted: muted, to: dest, zoom: zoom, events: events)
     }
 
-    /// Exporta só os trechos `ranges` (tempo do original), emendados. `zoom` e `events` também estão no tempo do original.
+    /// Export joined ranges. Ranges, zoom and events all refer to the original timeline.
     static func export(source: URL, ranges: [CMTimeRange], resolution: VideoResolution, muted: Bool, to dest: URL,
                        zoom: [ZoomSegment] = [], events: StudioEvents? = nil) async throws {
         let composition = try await composition(source: source, ranges: ranges, muted: muted)
         guard let session = AVAssetExportSession(asset: composition, presetName: resolution.preset) else {
-            throw NSError(domain: "Printou", code: 11, userInfo: [NSLocalizedDescriptionKey: "Não consegui preparar a exportação."])
+            throw NSError(domain: "Printou", code: 11, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn’t prepare the export.")])
         }
         if !zoom.isEmpty {
             let kept = seconds(ranges)
@@ -116,7 +116,7 @@ final class VideoEditorModel: ObservableObject {
     @Published var resolution: VideoResolution = .original
     @Published var muted = false
     @Published var busy: String?
-    @Published var trimText = "Vídeo inteiro"
+    @Published var trimText = String(localized: "Entire Video")
     @Published var hasAudio = false
     // Zoom (Studio)
     @Published var segments: [ZoomSegment] = []
@@ -124,7 +124,7 @@ final class VideoEditorModel: ObservableObject {
     @Published var duration: Double = 1
     @Published var playhead: Double = 0
     @Published var hasEvents = false
-    // Cortes (dividir e remover trechos)
+    // Cuts (split and remove)
     @Published var timeline = EditTimeline(duration: 1)
     @Published var selectedPieceID: UUID?
 
@@ -224,15 +224,15 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.timeChanged(t.seconds) }
         }
-        // Atualiza a pré-visualização quando os zooms mudam.
+        // Refresh the preview whenever zooms change.
         cancellable = model.$segments.dropFirst()
             .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.refreshPreview() }
     }
 
-    // MARK: Cortes
+    // MARK: Cuts
 
-    /// Durante a reprodução, pula os trechos removidos.
+    /// Skip removed segments during playback.
     private func timeChanged(_ t: Double) {
         model.playhead = t
         guard player.rate != 0, let target = model.timeline.skipTarget(from: t) else { return }
@@ -246,17 +246,17 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     private func splitAtPlayhead() {
         let t = player.currentTime().seconds
         if model.timeline.split(at: t) == nil {
-            HUD.show("Não dá para dividir aqui: mova o cursor para o meio de um trecho", symbol: "info.circle.fill")
+            HUD.show(String(localized: "Move the playhead inside a segment to split it"), symbol: "info.circle.fill")
         }
     }
 
-    /// Remove (ou restaura) o trecho selecionado; sem seleção, o que está sob o cursor.
+    /// Remove or restore the selected segment, falling back to the one under the playhead.
     private func toggleRemovedPiece() {
         let id = model.selectedPieceID ?? model.timeline.piece(at: player.currentTime().seconds)?.id
         guard let id else { return }
         model.timeline.toggleRemoved(id: id)
         model.selectedPieceID = id
-        if model.timeline.keptRanges().isEmpty { HUD.show("Todos os trechos estão removidos", symbol: "exclamationmark.triangle.fill") }
+        if model.timeline.keptRanges().isEmpty { HUD.show(String(localized: "All segments have been removed"), symbol: "exclamationmark.triangle.fill") }
     }
 
     private func restoreCuts() {
@@ -264,7 +264,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         model.selectedPieceID = nil
     }
 
-    /// Trechos do original que entram no vídeo final: o corte de início e fim menos os trechos removidos.
+    /// Retain the trimmed range minus removed segments.
     private func exportRanges() async -> [CMTimeRange] {
         let trim = await currentRange()
         let window = trim.start.seconds...max(trim.start.seconds, trim.end.seconds)
@@ -277,12 +277,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func autoZoom() {
         guard let events else {
-            HUD.show("Este vídeo não tem cliques gravados", symbol: "info.circle.fill")
+            HUD.show(String(localized: "This video has no recorded clicks"), symbol: "info.circle.fill")
             return
         }
         let segs = SmartZoomAnalyzer.segments(for: events, duration: model.duration)
         model.segments = segs
-        HUD.show(segs.isEmpty ? "Nenhum clique ou digitação para dar zoom" : "\(segs.count) zoom(s) criado(s)", symbol: "plus.magnifyingglass")
+        HUD.show(segs.isEmpty ? String(localized: "No clicks or typing to zoom in on") : String(format: String(localized: "Created %@ zoom(s)"), String(segs.count)), symbol: "plus.magnifyingglass")
     }
 
     private func addZoomAtPlayhead() {
@@ -307,7 +307,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // MARK: Ações
+    // MARK: Actions
 
     private func currentRange() async -> CMTimeRange {
         let duration = (try? await AVURLAsset(url: item.fileURL).load(.duration)) ?? .zero
@@ -335,44 +335,44 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func destination(ext: String) -> URL {
         let folder = item.isInUserFolder ? item.fileURL.deletingLastPathComponent() : Settings.shared.saveFolder
-        let name = item.fileURL.deletingPathExtension().lastPathComponent + " (editado)"
+        let name = item.fileURL.deletingPathExtension().lastPathComponent + String(localized: " (edited)")
         return Output.uniqueURL(in: folder, name: name, ext: ext)
     }
 
     private func save() {
         guard model.busy == nil else { return }
-        model.busy = "Exportando vídeo…"
+        model.busy = String(localized: "Exporting video…")
         Task {
             defer { model.busy = nil }
             do {
                 let dest = destination(ext: "mp4")
                 let ranges = await exportRanges()
                 guard !ranges.isEmpty else {
-                    HUD.error("Não há nada para exportar: todos os trechos foram removidos")
+                    HUD.error(String(localized: "Nothing to export. All segments have been removed."))
                     return
                 }
                 try await VideoExporter.export(source: item.fileURL, ranges: ranges,
                                                resolution: model.resolution, muted: model.muted, to: dest,
                                                zoom: model.segments, events: events)
                 History.add(dest)
-                HUD.show("Vídeo salvo: \(dest.lastPathComponent)")
+                HUD.show(String(format: String(localized: "Video saved: %@"), dest.lastPathComponent))
                 NSWorkspace.shared.activateFileViewerSelecting([dest])
             } catch {
-                HUD.error("Falha ao exportar: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Export failed: %@"), error.localizedDescription))
             }
         }
     }
 
     private func exportGIF() {
         guard model.busy == nil else { return }
-        model.busy = "Gerando GIF…"
+        model.busy = String(localized: "Creating GIF…")
         Task {
             defer { model.busy = nil }
             do {
                 let dest = destination(ext: "gif")
                 let ranges = await exportRanges()
                 guard !ranges.isEmpty else {
-                    HUD.error("Não há nada para exportar: todos os trechos foram removidos")
+                    HUD.error(String(localized: "Nothing to export. All segments have been removed."))
                     return
                 }
                 let composition = try await VideoExporter.composition(source: item.fileURL, ranges: ranges, muted: true)
@@ -381,15 +381,15 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                                                                   events: events?.remapped(keeping: kept))
                 try await GIFExporter.export(asset: composition, to: dest, maxWidth: model.resolution.gifWidth, videoComposition: vc)
                 History.add(dest)
-                HUD.show("GIF salvo: \(dest.lastPathComponent)")
+                HUD.show(String(format: String(localized: "GIF saved: %@"), dest.lastPathComponent))
                 NSWorkspace.shared.activateFileViewerSelecting([dest])
             } catch {
-                HUD.error("Falha ao gerar GIF: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t create GIF: %@"), error.localizedDescription))
             }
         }
     }
 
-    /// Salva o quadro atual como imagem (vai para o acesso rápido como uma captura).
+    /// Send the current frame to Quick Access as a screenshot.
     private func exportFrame() {
         let time = player.currentTime()
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: item.fileURL))
@@ -402,14 +402,14 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
                 let image = try await generator.image(at: time).image
                 CaptureCoordinator.shared.deliver(image, scale: item.scale)
             } catch {
-                HUD.error("Não consegui salvar o quadro: \(error.localizedDescription)")
+                HUD.error(String(format: String(localized: "Couldn’t save the frame: %@"), error.localizedDescription))
             }
         }
     }
 
     private func copyFile() {
         Output.copyFileToPasteboard(item.fileURL)
-        HUD.show("Arquivo copiado")
+        HUD.show(String(localized: "File copied"))
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -433,18 +433,18 @@ private struct VideoEditorBar: View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    Button(action: trim) { Label("Cortar", systemImage: "timeline.selection") }
+                    Button(action: trim) { Label(String(localized: "Trim"), systemImage: "timeline.selection") }
                         .buttonStyle(.plain)
-                        .help("Escolher o trecho na linha do tempo")
+                        .help(String(localized: "Select the range on the timeline"))
                     Text(model.trimText).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
                     Divider().frame(height: 18)
-                    Picker("Resolução", selection: $model.resolution) {
+                    Picker(String(localized: "Resolution"), selection: $model.resolution) {
                         ForEach(VideoResolution.allCases) { Text($0.title).tag($0) }
                     }
                     .labelsHidden()
                     .frame(width: 100)
                     if model.hasAudio {
-                        Toggle("Sem áudio", isOn: $model.muted).toggleStyle(.checkbox)
+                        Toggle(String(localized: "Mute"), isOn: $model.muted).toggleStyle(.checkbox)
                     }
                 }
                 .padding(.horizontal, 16).frame(height: 40)
@@ -458,10 +458,10 @@ private struct VideoEditorBar: View {
                     .padding(.horizontal, 14).frame(height: 40)
                     .glassEffect(.regular, in: .capsule)
                 } else {
-                    Button(action: frame) { Image(systemName: "photo") }.glassButton().help("Salvar o quadro atual como imagem")
-                    Button("GIF", systemImage: "photo.stack", action: gif).glassButton()
-                    Button("Copiar", action: copy).glassButton()
-                    Button("Salvar", action: save).glassButton(prominent: true)
+                    Button(action: frame) { Image(systemName: "photo") }.glassButton().help(String(localized: "Save current frame as an image"))
+                    Button(String(localized: "GIF"), systemImage: "photo.stack", action: gif).glassButton()
+                    Button(String(localized: "Copy"), action: copy).glassButton()
+                    Button(String(localized: "Save"), action: save).glassButton(prominent: true)
                 }
             }
             .controlSize(.large)
@@ -470,7 +470,7 @@ private struct VideoEditorBar: View {
     }
 }
 
-/// Faixa de zoom do Studio: trechos sobre a linha do tempo, como no CleanShot.
+/// Studio zoom track above the timeline.
 private struct ZoomTrackPanel: View {
     @ObservedObject var model: VideoEditorModel
     let auto: () -> Void
@@ -485,42 +485,42 @@ private struct ZoomTrackPanel: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Label("Cortes", systemImage: "scissors").font(.system(size: 12, weight: .semibold))
-                Button("Dividir", systemImage: "scissors", action: split)
+                Label(String(localized: "Cuts"), systemImage: "scissors").font(.system(size: 12, weight: .semibold))
+                Button(String(localized: "Split"), systemImage: "scissors", action: split)
                     .glassButton().keyboardShortcut("s", modifiers: [])
-                    .help("Divide o trecho no cursor (S)")
+                    .help(String(localized: "Split the segment at the playhead (S)"))
                 let selected = model.timeline.piece(id: model.selectedPieceID) ?? model.timeline.piece(at: model.playhead)
-                Button(selected?.removed == true ? "Restaurar trecho" : "Remover trecho",
+                Button(selected?.removed == true ? String(localized: "Restore Segment") : String(localized: "Remove Segment"),
                        systemImage: selected?.removed == true ? "arrow.uturn.backward" : "trash", action: toggleRemoved)
                     .glassButton().keyboardShortcut(.delete, modifiers: [])
                     .disabled(!model.timeline.hasEdits && model.selectedPieceID == nil)
-                    .help("Remove o trecho selecionado, ou o que está sob o cursor (⌫)")
+                    .help(String(localized: "Remove the selected segment or the one under the playhead (⌫)"))
                 if model.timeline.hasEdits {
-                    Button("Desfazer cortes", systemImage: "arrow.counterclockwise", action: restoreCuts).glassButton()
+                    Button(String(localized: "Reset Cuts"), systemImage: "arrow.counterclockwise", action: restoreCuts).glassButton()
                 }
                 Spacer()
                 if model.timeline.hasRemoved {
-                    Text(String(format: "Vídeo final: %02d:%04.1f", Int(finalDuration) / 60, finalDuration.truncatingRemainder(dividingBy: 60)))
+                    Text(String(format: String(localized: "Final video: %02d:%04.1f"), Int(finalDuration) / 60, finalDuration.truncatingRemainder(dividingBy: 60)))
                         .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             .controlSize(.small)
             CutTrack(model: model, seek: seek).frame(height: 28)
             HStack(spacing: 8) {
-                Label("Zoom", systemImage: "plus.magnifyingglass").font(.system(size: 12, weight: .semibold))
-                Button("Zoom automático", systemImage: "wand.and.stars", action: auto)
+                Label(String(localized: "Zoom"), systemImage: "plus.magnifyingglass").font(.system(size: 12, weight: .semibold))
+                Button(String(localized: "Auto Zoom"), systemImage: "wand.and.stars", action: auto)
                     .glassButton().disabled(!model.hasEvents)
-                    .help(model.hasEvents ? "Cria zooms nos cliques e na digitação" : "Só para vídeos gravados no Printou")
-                Button("Adicionar aqui", systemImage: "plus", action: add).glassButton()
+                    .help(model.hasEvents ? String(localized: "Zoom in on clicks and typing") : String(localized: "Only available for videos recorded with Printou"))
+                Button(String(localized: "Add Here"), systemImage: "plus", action: add).glassButton()
                 if !model.segments.isEmpty {
-                    Button("Remover todos", systemImage: "trash") { model.segments = []; model.selectedID = nil }.glassButton()
+                    Button(String(localized: "Remove All"), systemImage: "trash") { model.segments = []; model.selectedID = nil }.glassButton()
                 }
                 Spacer()
                 if let i = model.selectedIndex {
-                    Text("Intensidade").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(String(localized: "Intensity")).font(.system(size: 11)).foregroundStyle(.secondary)
                     Slider(value: $model.segments[i].scale, in: 1.2...4, step: 0.1).frame(width: 120)
                     Text(String(format: "%.1f×", model.segments[i].scale)).font(.system(size: 11).monospacedDigit()).frame(width: 34)
-                    Toggle("Seguir o cursor", isOn: $model.segments[i].followCursor)
+                    Toggle(String(localized: "Follow cursor"), isOn: $model.segments[i].followCursor)
                         .toggleStyle(.checkbox).disabled(!model.hasEvents)
                     Button(role: .destructive) {
                         model.segments.remove(at: i)
@@ -537,7 +537,7 @@ private struct ZoomTrackPanel: View {
     }
 }
 
-/// Faixa de cortes: cada pedaço é um bloco; os removidos ficam tracejados e vermelhos.
+/// Show each segment as a block and mark removed segments with dashed red outlines.
 private struct CutTrack: View {
     @ObservedObject var model: VideoEditorModel
     let seek: (Double) -> Void
@@ -584,7 +584,7 @@ private struct ZoomTrack: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let pps = w / max(0.1, model.duration) // pontos por segundo
+            let pps = w / max(0.1, model.duration) // points per second
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06))
                     .contentShape(Rectangle())

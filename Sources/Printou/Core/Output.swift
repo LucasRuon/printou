@@ -2,14 +2,14 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Uma captura (imagem ou vídeo) que passa pelo acesso rápido, editor e pin.
+/// Image or video shared by Quick Access, the editor and pinned windows.
 @MainActor
 final class CaptureItem: ObservableObject, Identifiable {
     enum Kind { case image, video, gif }
 
     let id = UUID()
     let kind: Kind
-    @Published var image: CGImage? // imagem completa, ou miniatura no caso de vídeo
+    @Published var image: CGImage? // full image or video thumbnail
     @Published var fileURL: URL
     @Published var isInUserFolder: Bool
     let scale: CGFloat
@@ -31,36 +31,54 @@ enum Output {
         return url
     }()
 
-    /// Nome a partir do padrão dos Ajustes. Marcadores: {data}, {hora}, {app}.
-    static func baseName(pattern: String? = nil, date: Date = Date()) -> String {
+    static func defaultPattern(for language: AppLanguage, bundle: Bundle = .main) -> String {
+        bundle.localizedString(forKey: "Printou {date} at {time}", value: nil, table: nil,
+                               localizations: [Locale.Language(identifier: language.rawValue)])
+    }
+
+    /// Expand {date}, {time} and {app}, preserving support for {data} and {hora}.
+    static func baseName(pattern: String? = nil, date: Date = Date(), app: String? = nil) -> String {
         let pattern = pattern ?? Settings.shared.fileNamePattern
+        let app = app ?? NSWorkspace.shared.frontmostApplication?.localizedName ?? "Mac"
+        let fallback = defaultPattern(for: .current)
+        return expand(pattern: pattern, fallback: fallback, date: date, app: app)
+    }
+
+    private static func expand(pattern: String, fallback: String, date: Date, app: String) -> String {
         let day = DateFormatter(), time = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        time.locale = day.locale
         day.dateFormat = "yyyy-MM-dd"
         time.dateFormat = "HH.mm.ss"
-        let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Mac"
-        var name = pattern
-            .replacingOccurrences(of: "{data}", with: day.string(from: date))
-            .replacingOccurrences(of: "{hora}", with: time.string(from: date))
+        let dayText = day.string(from: date)
+        let timeText = time.string(from: date)
+        let name = pattern
+            .replacingOccurrences(of: "{date}", with: dayText)
+            .replacingOccurrences(of: "{time}", with: timeText)
+            .replacingOccurrences(of: "{data}", with: dayText)
+            .replacingOccurrences(of: "{hora}", with: timeText)
             .replacingOccurrences(of: "{app}", with: app)
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: ".")
             .trimmingCharacters(in: .whitespaces)
-        if name.isEmpty { name = "Printou \(day.string(from: date)) às \(time.string(from: date))" }
-        return name
+        guard name.isEmpty else { return name }
+        return fallback
+            .replacingOccurrences(of: "{date}", with: dayText)
+            .replacingOccurrences(of: "{time}", with: timeText)
     }
 
-    /// Pergunta o nome do arquivo, se essa opção estiver ligada. Devolve o nome sugerido se cancelar.
+    /// Ask for a filename if enabled, keeping the suggestion on cancellation.
     @MainActor
     static func askName(suggested: String) -> String {
         guard Settings.shared.askForName else { return suggested }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Nome da captura"
+        alert.messageText = String(localized: "Capture Name")
         let field = NSTextField(string: suggested)
         field.frame = CGRect(x: 0, y: 0, width: 320, height: 24)
         alert.accessoryView = field
-        alert.addButton(withTitle: "Salvar")
-        alert.addButton(withTitle: "Usar nome padrão")
+        alert.addButton(withTitle: String(localized: "Save"))
+        alert.addButton(withTitle: String(localized: "Use Default Name"))
         alert.window.initialFirstResponder = field
         let response = alert.runModal()
         let name = field.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
@@ -98,8 +116,8 @@ enum Output {
         return data as Data
     }
 
-    /// Grava a imagem na pasta do usuário ou, se `toUserFolder` for falso, numa pasta temporária
-    /// (o arquivo temporário serve para arrastar e soltar).
+    /// Write to the user's folder or, when toUserFolder is false, to a temporary folder
+    /// so drag and drop has a backing file.
     static func write(_ image: CGImage, scale: CGFloat, toUserFolder: Bool, format: ImageFormat? = nil, name: String? = nil) throws -> URL {
         let settings = Settings.shared
         let format = format ?? settings.imageFormat
@@ -116,12 +134,12 @@ enum Output {
         let ext = url.pathExtension.lowercased()
         let format: ImageFormat = ["jpg", "jpeg"].contains(ext) ? .jpeg : (ext == "heic" ? .heic : .png)
         guard let data = encode(image, format: format, scale: scale) else {
-            throw NSError(domain: "Printou", code: 1, userInfo: [NSLocalizedDescriptionKey: "Não foi possível codificar a imagem."])
+            throw NSError(domain: "Printou", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn’t encode the image.")])
         }
         try data.write(to: url, options: .atomic)
     }
 
-    /// Copia conforme o modo dos Ajustes (arquivo e imagem, só imagem ou só arquivo).
+    /// Copy a file, an image or both according to Settings.
     static func copyToPasteboard(_ image: CGImage, scale: CGFloat, fileURL: URL? = nil) {
         let mode = Settings.shared.clipboardMode
         if mode == .file, let fileURL {
@@ -145,7 +163,7 @@ enum Output {
         pb.writeObjects([url as NSURL])
     }
 
-    /// Move um arquivo temporário para a pasta de capturas.
+    /// Move a temporary file into the capture folder.
     static func moveToUserFolder(_ url: URL) throws -> URL {
         let folder = Settings.shared.saveFolder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -217,12 +235,12 @@ enum Sound {
     }
 }
 
-/// Ajustes aplicados à imagem antes de salvar: reduzir Retina para 1x e borda de 1 px.
+/// Before saving, optionally downscale Retina images to 1x and add a one-pixel border.
 enum ImagePostProcess {
     @MainActor
     static func apply(_ image: CGImage, scale: CGFloat, skipBackground: Bool? = nil) -> (CGImage, CGFloat) {
         var img = image, s = scale
-        // Fundo automático (⇧ ao capturar desliga).
+        // Hold Shift during capture to skip the automatic background.
         let name = Settings.shared.autoBackgroundPreset
         if !name.isEmpty, !(skipBackground ?? NSEvent.modifierFlags.contains(.shift)),
            let preset = Settings.shared.backgroundPresets.first(where: { $0.name == name }),

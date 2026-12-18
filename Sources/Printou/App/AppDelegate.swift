@@ -15,7 +15,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusMenu.delegate = self
         updateStatusItem()
 
-        registerHotkeys()
+        // A second instance can launch before the previous one releases its global shortcuts.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--relaunch-from"), i + 1 < args.count,
+           let pid = Int32(args[i + 1]), let previous = NSRunningApplication(processIdentifier: pid),
+           previous.bundleURL == Bundle.main.bundleURL, !previous.isTerminated {
+            Task {
+                for _ in 0..<100 where !previous.isTerminated { try? await Task.sleep(for: .milliseconds(50)) }
+                registerHotkeys()
+            }
+        } else {
+            registerHotkeys()
+        }
         SelectionSession.warmUp()
         Settings.shared.$hotkeys.dropFirst()
             .receive(on: RunLoop.main)
@@ -33,8 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Output.cleanTempFolder()
         RecordingRecovery.offerRecovery()
 
-        // Atalhos de linha de comando: --open <arquivo>, --quick-access <arquivo>, --settings, --welcome
-        let args = CommandLine.arguments
+        // Command line: --open <file>, --quick-access <file>, --settings, --welcome
         for (flag, quick) in [("--open", false), ("--quick-access", true)] {
             if let i = args.firstIndex(of: flag), i + 1 < args.count {
                 Self.openFile(URL(fileURLWithPath: args[i + 1]), showQuickAccess: quick)
@@ -42,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if args.contains("--settings") { SettingsWindowController.show() }
         if args.contains("--demo-all-in-one") {
-            // Demonstração com imagem sintética (não usa a tela real).
+            // Demo with a synthetic image to avoid capturing the screen.
             let screen = NSScreen.screens[0]
             let w = Int(screen.frame.width * screen.backingScaleFactor), h = Int(screen.frame.height * screen.backingScaleFactor)
             if let ctx = makeTopLeftContext(width: w, height: h) {
@@ -54,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        // Primeira abertura: a tela de boas-vindas pede a permissão no passo 1. Nas seguintes, pede aqui, uma vez só.
+        // Welcome requests permission on first launch. Otherwise ask here just once.
         if args.contains("--welcome") || Welcome.shouldShow() {
             WelcomeWindowController.show()
         } else if !UserDefaults.standard.bool(forKey: "askedScreenCapture"), !Permissions.hasScreenCapture {
@@ -63,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// "Abrir com > Printou" ou arrastar arquivos para o ícone: imagem abre no editor, vídeo no editor de vídeo.
+    /// Open With and drops on the Dock icon route images and videos to their respective editors.
     func application(_ sender: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == "printou" {
@@ -74,10 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// printou://captureArea, printou://recordScreen… (nomes das ações em Atalhos).
+    /// printou://captureArea, printou://recordScreen… (action names in Shortcuts).
     private func handleURLScheme(_ url: URL) {
         guard Settings.shared.urlSchemeAPI else {
-            HUD.error("A API por URL está desligada (Ajustes › Avançado)")
+            HUD.error(String(localized: "The URL API is off (Settings › Advanced)"))
             return
         }
         let name = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -86,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if name.lowercased() == "settings" {
             SettingsWindowController.show()
         } else {
-            HUD.error("Ação desconhecida: \(name)")
+            HUD.error(String(format: String(localized: "Unknown action: %@"), name))
         }
     }
 
@@ -112,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
-    // MARK: Atalhos
+    // MARK: Shortcuts
 
     private func registerHotkeys() {
         HotKeyCenter.shared.unregisterAll()
@@ -125,17 +135,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !ok { failed.append("\(action.title) (\(hk.display))") }
         }
         if !failed.isEmpty {
-            HUD.error("Atalho já usado por outro app: \(failed.joined(separator: ", "))")
+            HUD.error(String(format: String(localized: "Shortcut already in use by another app: %@"), failed.joined(separator: ", ")))
         }
     }
 
-    // MARK: Barra de menus
+    // MARK: Menu bar
 
     private func updateStatusItem() {
         guard let button = statusItem.button else { return }
         let recorder = RecordingController.shared
         if recorder.isRecording {
-            let image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Parar gravação")
+            let image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: String(localized: "Stop Recording"))
             button.image = image?.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
             button.title = Settings.shared.recTimeInMenuBar ? " \(recorder.elapsedText)" : ""
             button.imagePosition = .imageLeading
@@ -169,46 +179,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(Self.action(.recordScreen, symbol: "video"))
         menu.addItem(.separator())
         let icons = Self.action(.toggleDesktopIcons, symbol: "eye.slash")
-        icons.title = "Ocultar ícones da mesa"
+        icons.title = String(localized: "Hide Desktop Icons")
         menu.addItem(icons)
         menu.addItem(.separator())
         let open = Self.action(.annotateOpenFile, symbol: "pencil.and.outline")
-        open.title = "Abrir…"
+        open.title = String(localized: "Open…")
         menu.addItem(open)
         let clip = Self.action(.annotateClipboard, symbol: "doc.on.clipboard")
-        clip.title = "Abrir da área de transferência"
+        clip.title = String(localized: "Open from Clipboard")
         menu.addItem(clip)
         let pin = Self.action(.pinChooseImage, symbol: "pin")
-        pin.title = "Fixar na tela…"
+        pin.title = String(localized: "Pin to Screen…")
         menu.addItem(pin)
         menu.addItem(.separator())
 
         let history = Self.action(.openCaptureHistory, symbol: "clock.arrow.circlepath")
-        history.title = "Histórico de capturas…"
+        history.title = String(localized: "Capture History…")
         menu.addItem(history)
         if PinWindow.hasLocked {
-            menu.addItem(ClosureMenuItem(title: "Destravar imagens fixadas", symbol: "lock.open") { PinWindow.unlockAll() })
+            menu.addItem(ClosureMenuItem(title: String(localized: "Unlock Pinned Images"), symbol: "lock.open") { PinWindow.unlockAll() })
         }
         menu.addItem(.separator())
 
-        menu.addItem(ClosureMenuItem(title: "Boas-vindas…", symbol: nil) { WelcomeWindowController.show() })
-        menu.addItem(ClosureMenuItem(title: "Sobre o Printou…", symbol: nil) {
+        menu.addItem(ClosureMenuItem(title: String(localized: "Welcome…"), symbol: nil) { WelcomeWindowController.show() })
+        menu.addItem(ClosureMenuItem(title: String(localized: "About Printou…"), symbol: nil) {
             NSApp.activate(ignoringOtherApps: true)
             NSApp.orderFrontStandardAboutPanel(nil)
         })
-        let settings = ClosureMenuItem(title: "Ajustes…", symbol: nil) { SettingsWindowController.show() }
+        let settings = ClosureMenuItem(title: String(localized: "Settings…"), symbol: nil) { SettingsWindowController.show() }
         settings.keyEquivalent = ","
         menu.addItem(settings)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: String(localized: "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     static func action(_ a: HotkeyAction, symbol: String) -> NSMenuItem {
         var title = a.title
-        if a == .recordScreen { title = RecordingController.shared.isRecording ? "Parar gravação" : "Gravar tela" }
-        if a == .captureText { title = "Capturar texto (OCR)" }
+        if a == .recordScreen { title = RecordingController.shared.isRecording ? String(localized: "Stop Recording") : String(localized: "Record Screen") }
+        if a == .captureText { title = String(localized: "Capture Text (OCR)") }
         let item = ClosureMenuItem(title: title, symbol: symbol) {
-            CaptureCoordinator.shared.perform(a) // o item já espera o menu sair da tela
+            CaptureCoordinator.shared.perform(a) // the item already waits for the menu to disappear
         }
         if let hk = Settings.shared.hotkeys[a], !hk.menuKeyEquivalent.isEmpty {
             item.keyEquivalent = hk.menuKeyEquivalent
@@ -222,19 +232,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let image = NSImage(pasteboard: pb),
               let rep = image.representations.first,
               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            HUD.error("Não há imagem na área de transferência")
+            HUD.error(String(localized: "No image on the clipboard"))
             return
         }
         let scale = max(1, CGFloat(rep.pixelsWide) / max(1, image.size.width))
         PinWindow.show(image: cg, scale: scale, fileURL: nil)
     }
 
-    // Ações do menu principal (quando não há outra janela tratando)
+    // Main menu actions when no other window handles them
     @objc func openSettings(_ sender: Any?) { SettingsWindowController.show() }
     @objc func openImage(_ sender: Any?) { EditorWindowController.openWithPanel() }
 }
 
-/// NSMenuItem com closure.
+/// A menu item backed by a closure.
 final class ClosureMenuItem: NSMenuItem {
     private let handler: () -> Void
 
@@ -244,7 +254,7 @@ final class ClosureMenuItem: NSMenuItem {
         target = self
         if let symbol {
             image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            // No macOS 27 o AppKit esconde as imagens dos itens por padrão.
+            // AppKit hides menu item images by default on macOS 27.
             if #available(macOS 27.0, *) { preferredImageVisibility = .visible }
         }
     }
@@ -252,7 +262,7 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 
     @objc private func run() {
-        // Deixa o menu fechar antes de congelar a tela.
+        // Wait for the menu to close before freezing the screen.
         MainLoop.run(after: 0.12) { self.handler() }
     }
 }
@@ -261,43 +271,43 @@ enum MainMenu {
     static func build() -> NSMenu {
         let main = NSMenu()
 
-        let app = submenu(main, "Printou")
-        app.addItem(withTitle: "Sobre o Printou", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let app = submenu(main, String(localized: "Printou"))
+        app.addItem(withTitle: String(localized: "About Printou"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Ajustes…", action: #selector(AppDelegate.openSettings(_:)), keyEquivalent: ",")
+        app.addItem(withTitle: String(localized: "Settings…"), action: #selector(AppDelegate.openSettings(_:)), keyEquivalent: ",")
         app.addItem(.separator())
-        app.addItem(withTitle: "Ocultar o Printou", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Sair do Printou", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: String(localized: "Hide Printou"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: String(localized: "Quit Printou"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
-        let file = submenu(main, "Arquivo")
-        file.addItem(withTitle: "Abrir imagem…", action: #selector(AppDelegate.openImage(_:)), keyEquivalent: "o")
+        let file = submenu(main, String(localized: "File"))
+        file.addItem(withTitle: String(localized: "Open Image…"), action: #selector(AppDelegate.openImage(_:)), keyEquivalent: "o")
         file.addItem(.separator())
-        file.addItem(withTitle: "Salvar", action: #selector(EditorWindowController.saveDocument(_:)), keyEquivalent: "s")
-        let saveAs = file.addItem(withTitle: "Salvar como…", action: #selector(EditorWindowController.saveDocumentAs(_:)), keyEquivalent: "s")
+        file.addItem(withTitle: String(localized: "Save"), action: #selector(EditorWindowController.saveDocument(_:)), keyEquivalent: "s")
+        let saveAs = file.addItem(withTitle: String(localized: "Save As…"), action: #selector(EditorWindowController.saveDocumentAs(_:)), keyEquivalent: "s")
         saveAs.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
-        file.addItem(withTitle: "Adicionar imagem de arquivo…", action: #selector(EditorWindowController.addImageFromFile(_:)), keyEquivalent: "i")
-        let addShot = file.addItem(withTitle: "Adicionar nova captura", action: #selector(EditorWindowController.addNewScreenshot(_:)), keyEquivalent: "i")
+        file.addItem(withTitle: String(localized: "Add Image from File…"), action: #selector(EditorWindowController.addImageFromFile(_:)), keyEquivalent: "i")
+        let addShot = file.addItem(withTitle: String(localized: "Add New Capture"), action: #selector(EditorWindowController.addNewScreenshot(_:)), keyEquivalent: "i")
         addShot.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
-        file.addItem(withTitle: "Imprimir…", action: #selector(EditorWindowController.printImage(_:)), keyEquivalent: "p")
-        file.addItem(withTitle: "Fechar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(withTitle: String(localized: "Print…"), action: #selector(EditorWindowController.printImage(_:)), keyEquivalent: "p")
+        file.addItem(withTitle: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
-        let edit = submenu(main, "Editar")
-        edit.addItem(withTitle: "Desfazer", action: #selector(CanvasView.undo(_:)), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "Refazer", action: #selector(CanvasView.redo(_:)), keyEquivalent: "z")
+        let edit = submenu(main, String(localized: "Edit"))
+        edit.addItem(withTitle: String(localized: "Undo"), action: #selector(CanvasView.undo(_:)), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: String(localized: "Redo"), action: #selector(CanvasView.redo(_:)), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Recortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Colar", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Apagar", action: #selector(NSText.delete(_:)), keyEquivalent: "")
-        edit.addItem(withTitle: "Selecionar tudo", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: String(localized: "Delete"), action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        edit.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Duplicar objeto", action: #selector(CanvasView.duplicate(_:)), keyEquivalent: "d")
+        edit.addItem(withTitle: String(localized: "Duplicate Object"), action: #selector(CanvasView.duplicate(_:)), keyEquivalent: "d")
 
-        let window = submenu(main, "Janela")
-        window.addItem(withTitle: "Minimizar", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let window = submenu(main, String(localized: "Window"))
+        window.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         NSApp.windowsMenu = window
 
         return main

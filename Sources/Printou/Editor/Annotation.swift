@@ -28,27 +28,27 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .select: "Mover e selecionar"
-        case .arrow: "Seta"
-        case .line: "Linha"
-        case .rectangle: "Retângulo"
-        case .filledRectangle: "Retângulo preenchido"
-        case .ellipse: "Elipse"
-        case .pen: "Caneta"
-        case .highlighter: "Marca-texto"
-        case .text: "Texto"
-        case .counter: "Contador"
-        case .pixelate: "Pixelar"
-        case .blur: "Desfocar"
-        case .spotlight: "Destaque"
-        case .crop: "Cortar"
-        case .image: "Imagem"
+        case .select: String(localized: "Move and Select")
+        case .arrow: String(localized: "Arrow")
+        case .line: String(localized: "Line")
+        case .rectangle: String(localized: "Rectangle")
+        case .filledRectangle: String(localized: "Filled Rectangle")
+        case .ellipse: String(localized: "Ellipse")
+        case .pen: String(localized: "Pen")
+        case .highlighter: String(localized: "Highlighter")
+        case .text: String(localized: "Text")
+        case .counter: String(localized: "Counter")
+        case .pixelate: String(localized: "Pixelate")
+        case .blur: String(localized: "Blur")
+        case .spotlight: String(localized: "Spotlight")
+        case .crop: String(localized: "Crop")
+        case .image: String(localized: "Image")
         }
     }
 
     var title: String { "\(name) (\(String(shortcut).uppercased()))" }
 
-    /// Mesmas letras do CleanShot, para quem está acostumado.
+    /// Keep familiar CleanShot key bindings.
     var shortcut: Character {
         switch self {
         case .select: "v"
@@ -65,11 +65,11 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .blur: "u"
         case .spotlight: "h"
         case .crop: "k"
-        case .image: "\u{0}" // sem tecla: é inserida por ⌘I/⇧⌘I
+        case .image: "\u{0}" // inserted with ⌘I or ⇧⌘I
         }
     }
 
-    /// Ferramentas que criam um objeto arrastando.
+    /// Tools that create an object by dragging.
     var isDragShape: Bool {
         switch self {
         case .arrow, .line, .rectangle, .filledRectangle, .ellipse, .pen, .highlighter, .pixelate, .blur, .spotlight: true
@@ -78,7 +78,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// Um objeto desenhado sobre a imagem. Todas as coordenadas estão em pixels da imagem, origem no topo esquerdo.
+/// An object drawn over an image in pixels from the top left.
 struct Annotation: Identifiable {
     var id = UUID()
     var kind: AnnotationTool
@@ -90,10 +90,10 @@ struct Annotation: Identifiable {
     var text = ""
     var fontSize: CGFloat = 0
     var number = 0
-    /// Para objetos de imagem (várias capturas na mesma tela).
+    /// Embedded images let several captures share a canvas.
     var image: CGImage?
 
-    /// Compara o desenho; a identidade usada pela seleção não muda o conteúdo.
+    /// Compare drawing content independently of selection identity.
     func hasSameContent(as other: Annotation) -> Bool {
         kind == other.kind && color == other.color && width == other.width &&
         start == other.start && end == other.end && points == other.points &&
@@ -160,7 +160,7 @@ func distance(from p: CGPoint, toSegment a: CGPoint, _ b: CGPoint) -> CGFloat {
     return p.distance(to: CGPoint(x: a.x + t * dx, y: a.y + t * dy))
 }
 
-/// Versões pré-processadas da imagem para pixelar e desfocar.
+/// Preprocessed images for pixelation and blur.
 final class EditorEffects {
     let pixelated: CGImage?
     let blurred: CGImage?
@@ -183,7 +183,7 @@ enum AnnotationRenderer {
     static var shadowsEnabled: Bool { Settings.shared.objectShadow }
     static var smoothDrawing: Bool { Settings.shared.smoothDrawing }
 
-    /// Desenha a imagem e os objetos num contexto em pixels da imagem com origem no topo esquerdo.
+    /// Draw the image and its objects in a top-left pixel context.
     static func draw(base: CGImage, annotations: [Annotation], effects: EditorEffects?, in ctx: CGContext, hiddenID: UUID? = nil) {
         let full = CGRect(origin: .zero, size: base.pixelSize)
         drawImageTopLeft(base, in: full, ctx: ctx)
@@ -310,7 +310,7 @@ enum AnnotationRenderer {
         } else if !smoothDrawing {
             for p in points.dropFirst() { ctx.addLine(to: p) }
         } else {
-            // Curva suavizada passando pelos pontos médios.
+            // Smooth curve through the midpoints.
             for i in 1..<points.count {
                 let mid = CGPoint(x: (points[i - 1].x + points[i].x) / 2, y: (points[i - 1].y + points[i].y) / 2)
                 ctx.addQuadCurve(to: mid, control: points[i - 1])
@@ -320,7 +320,7 @@ enum AnnotationRenderer {
         ctx.strokePath()
     }
 
-    /// Seta afinando na base, com ponta triangular.
+    /// Arrow with a tapered shaft and triangular head.
     static func arrowPath(from s: CGPoint, to e: CGPoint, width w: CGFloat) -> CGPath? {
         let dx = e.x - s.x, dy = e.y - s.y
         let len = hypot(dx, dy)

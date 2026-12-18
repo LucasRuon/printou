@@ -1,7 +1,7 @@
 import AppKit
 import Vision
 
-/// OCR e leitura de QR code com o Vision, em português e inglês.
+/// Use Vision for OCR and QR codes in Portuguese and English.
 enum TextRecognizer {
     struct Result {
         var text: String
@@ -43,9 +43,9 @@ enum TextRecognizer {
         }
     }
 
-    /// Junta as linhas em ordem de leitura. Linhas na mesma altura viram uma só, separadas por espaço.
+    /// Join lines in reading order, separating runs on the same row with a space.
     static func joinLines(_ items: [(CGRect, String)]) -> String {
-        // No Vision, Y cresce para cima: ordenar do maior Y para o menor.
+        // Vision's Y axis points up, so sort in descending Y order.
         let sorted = items.sorted { a, b in
             if abs(a.0.midY - b.0.midY) < min(a.0.height, b.0.height) * 0.5 { return a.0.minX < b.0.minX }
             return a.0.midY > b.0.midY
@@ -70,26 +70,26 @@ enum TextRecognizer {
                 output = output.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " ")
             }
             guard !output.isEmpty else {
-                HUD.show("Nenhum texto encontrado", symbol: "text.magnifyingglass")
+                HUD.show(String(localized: "No text found"), symbol: "text.magnifyingglass")
                 return
             }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(output, forType: .string)
             Sound.shutter()
             let preview = output.count > 80 ? String(output.prefix(80)) + "…" : output
-            // Link no texto (ou QR code com link): oferece abrir.
+            // Offer to open links found in text or QR codes.
             if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
                let link = detector.firstMatch(in: output, range: NSRange(output.startIndex..., in: output))?.url,
                ["http", "https"].contains(link.scheme?.lowercased() ?? "") {
                 Sound.shutter()
-                HUD.show("Texto copiado · link: \(link.host ?? link.absoluteString)", symbol: "link", duration: 5,
-                         action: ("Abrir link", { NSWorkspace.shared.open(link) }))
+                HUD.show(String(format: String(localized: "Text copied · Link: %@"), link.host ?? link.absoluteString), symbol: "link", duration: 5,
+                         action: (String(localized: "Open Link"), { NSWorkspace.shared.open(link) }))
                 return
             }
-            HUD.show(result.codes.isEmpty ? "Texto copiado: \(preview)" : "QR code copiado: \(preview)",
+            HUD.show(result.codes.isEmpty ? String(format: String(localized: "Text copied: %@"), preview) : String(format: String(localized: "QR code copied: %@"), preview),
                      symbol: "doc.on.clipboard.fill", duration: 2.5)
         } catch {
-            HUD.error("Falha no OCR: \(error.localizedDescription)")
+            HUD.error(String(format: String(localized: "OCR failed: %@"), error.localizedDescription))
         }
     }
 }

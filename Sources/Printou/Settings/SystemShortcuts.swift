@@ -1,10 +1,10 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Troca os atalhos de captura do macOS (⇧⌘3, ⇧⌘4, ⇧⌘5) pelos do Printou, e devolve.
+/// Assign macOS screenshot shortcuts (⇧⌘3, ⇧⌘4, ⇧⌘5) to Printou or restore them.
 @MainActor
 enum SystemShortcuts {
-    /// IDs dos atalhos simbólicos do macOS: 28/29 = ⇧⌘3 (salvar/copiar), 30/31 = ⇧⌘4, 184 = ⇧⌘5.
+    /// macOS symbolic hotkey IDs are 28/29 for ⇧⌘3 (save/copy), 30/31 for ⇧⌘4, and 184 for ⇧⌘5.
     private static let ids: [(id: Int, key: Int, code: Int, mods: Int)] = [
         (28, 51, 20, 1_179_648), (29, 51, 20, 1_441_792),
         (30, 52, 21, 1_179_648), (31, 52, 21, 1_441_792),
@@ -25,13 +25,13 @@ enum SystemShortcuts {
 
     static func adopt() {
         let alert = NSAlert()
-        alert.messageText = "Usar ⇧⌘3, ⇧⌘4 e ⇧⌘5 no Printou?"
-        var info = "⇧⌘3 vai capturar a tela inteira, ⇧⌘4 uma área e ⇧⌘5 abrir o Tudo em um."
-        if macOSShortcutsEnabled { info += " Os atalhos de captura do macOS serão desligados (dá para devolver depois)." }
-        if cleanShotRunning { info += "\n\nO CleanShot está aberto e usa as mesmas teclas: feche-o (ou mude os atalhos dele) para o Printou receber essas combinações." }
+        alert.messageText = String(localized: "Use ⇧⌘3, ⇧⌘4 and ⇧⌘5 in Printou?")
+        var info = String(localized: "⇧⌘3 captures the full screen, ⇧⌘4 captures an area, and ⇧⌘5 opens All-in-One.")
+        if macOSShortcutsEnabled { info += String(localized: " This disables macOS screenshot shortcuts. You can restore them later.") }
+        if cleanShotRunning { info += String(localized: "\n\nCleanShot is running and uses the same keys. Quit it or change its shortcuts so Printou can use these combinations.") }
         alert.informativeText = info
-        alert.addButton(withTitle: "Usar no Printou")
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: String(localized: "Use in Printou"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         if macOSShortcutsEnabled { setMacOS(enabled: false) }
         let cmdShift = UInt32(cmdKey | shiftKey)
@@ -43,13 +43,13 @@ enum SystemShortcuts {
             hk[action] = new
         }
         Settings.shared.hotkeys = hk
-        HUD.show("⇧⌘3, ⇧⌘4 e ⇧⌘5 agora são do Printou", symbol: "keyboard")
+        HUD.show(String(localized: "Printou now uses ⇧⌘3, ⇧⌘4 and ⇧⌘5"), symbol: "keyboard")
     }
 
     static func giveBack() {
         setMacOS(enabled: true)
         Settings.shared.resetHotkeys()
-        HUD.show("Atalhos de captura devolvidos ao macOS", symbol: "keyboard")
+        HUD.show(String(localized: "Screenshot shortcuts restored to macOS"), symbol: "keyboard")
     }
 
     private static func setMacOS(enabled: Bool) {
@@ -59,7 +59,7 @@ enum SystemShortcuts {
                 + "<key>type</key><string>standard</string></dict></dict>"
             run("/usr/bin/defaults", ["write", "com.apple.symbolichotkeys", "AppleSymbolicHotKeys", "-dict-add", String(e.id), plist])
         }
-        // Aplica sem precisar sair da conta.
+        // Apply changes without logging out.
         run("/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", ["-u"])
     }
 
