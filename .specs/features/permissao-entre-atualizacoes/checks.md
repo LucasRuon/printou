@@ -114,7 +114,7 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none
+- **Dispatched:** lote 1 (claude opus, S1) em `2400c1a`; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
 - **Boundary:** none closed
 - **Abandoned:** none
 - **Walked:** none
@@ -128,3 +128,6 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 | 3 | S3 (C17–C19) | claude sonnet | leve | texto do README e versão no Info.plist |
 
 Os três lotes mexem em arquivos disjuntos e rodam em paralelo; o orquestrador liga `Tests/signing-tests.sh` e `Tests/install-tests.sh` ao `Tests/release-tests.sh`. Verificação por lote: lote do Codex → orquestrador Claude roda as provas; lote do Claude → agente Claude novo · Verifier final: claude opus
+
+Lote 3: verde em `26ca4fd` (1 tentativa); provas rodadas pelo orquestrador, diff do README lido; a leitura independente fica com o Verifier final
+Lote 2: verde em `e4de4ae` (1 tentativa); provas rodadas pelo orquestrador, testes novos lidos (sem assertion fraca)

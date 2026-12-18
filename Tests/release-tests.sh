@@ -90,4 +90,9 @@ check "notas levam o hash" grep -qF 'SHA-256 do `Printou-1.2.0.dmg`: `abc`' <<<"
 check "notas leem merge e squash" grep -qx "ASSUNTOS 12 13" <<<"$notes"
 check "sem seção, notas listam os títulos" grep -qx "TITULOS True" <<<"$notes"
 
+# Assinatura, instalador e README: cada arquivo roda sozinho e imprime as mesmas linhas "release:".
+for suite in signing install docs; do
+    bash "$here/Tests/$suite-tests.sh" || failures=$((failures + 1))
+done
+
 [ "$failures" -eq 0 ]

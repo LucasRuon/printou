@@ -124,7 +124,7 @@ Todos mudam em **Ajustes › Atalhos**, e há dezenas de outras ações (gravar 
 ```bash
 git clone https://github.com/LucasRuon/printou.git
 cd printou
-./scripts/make-signing-cert.sh ~/Documents/printou-assinatura  # uma vez: cria o certificado "Printou" no Keychain
+./scripts/make-signing-cert.sh  # uma vez: cria o certificado "Printou" no Keychain (cópia da chave em ~/Documents/Printou-assinatura)
 ./scripts/build.sh            # gera build/Printou.app (assina com o certificado "Printou")
 ./scripts/build.sh --install  # também copia para /Applications e abre
 ./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (com a janela de instalação)
