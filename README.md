@@ -12,7 +12,7 @@ Fica na barra de menus, sem dependências externas.
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
-![Versão 1.2.3](https://img.shields.io/badge/vers%C3%A3o-1.2.3-blue)
+![Versão 1.2.4](https://img.shields.io/badge/vers%C3%A3o-1.2.4-blue)
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 </div>
@@ -76,6 +76,8 @@ Use o mesmo comando para instalar ou atualizar. O script procura o Printou em `/
 - **Versão anterior:** confere o SHA-256 e a assinatura da nova cópia antes de substituir a antiga na mesma pasta.
 - **Versão igual ou mais recente:** mantém a instalação válida, sem baixar o DMG nem fechar o app.
 
+A partir da 1.2.4, toda release é assinada com o mesmo certificado, então as permissões do macOS (Gravação de Tela, Áudio do Sistema, Microfone, Câmera, Monitoramento de Entrada e Acessibilidade) persistem entre versões. Só na primeira atualização para uma versão com esse certificado o instalador limpa as permissões antigas do Printou (`tccutil reset All app.printou.Printou`) e o macOS pede cada uma uma última vez.
+
 Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.3 bash`.
 
 ### Pelo DMG
@@ -122,12 +124,13 @@ Todos mudam em **Ajustes › Atalhos**, e há dezenas de outras ações (gravar 
 ```bash
 git clone https://github.com/LucasRuon/printou.git
 cd printou
-./scripts/build.sh            # gera build/Printou.app (assina com o seu certificado de desenvolvedor, ou ad-hoc)
+./scripts/make-signing-cert.sh ~/Documents/printou-assinatura  # uma vez: cria o certificado "Printou" no Keychain
+./scripts/build.sh            # gera build/Printou.app (assina com o certificado "Printou")
 ./scripts/build.sh --install  # também copia para /Applications e abre
-./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (assinatura ad-hoc, com a janela de instalação)
+./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (com a janela de instalação)
 ```
 
-Precisa do Xcode 26 (Swift 6.2). O `make-dmg.sh` usa o Finder para montar a janela de instalação, então precisa de uma sessão gráfica aberta (e abre a janela por alguns segundos); o fundo vem de `scripts/dmg/` e pode ser redesenhado com `scripts/dmg/make-background.py` (Pillow). Com um certificado "Apple Development" no Keychain, o `build.sh` o usa e as permissões do macOS persistem entre builds; sem ele, assina ad-hoc e o macOS pede as permissões de novo a cada build.
+Precisa do Xcode 26 (Swift 6.2). O `make-dmg.sh` usa o Finder para montar a janela de instalação, então precisa de uma sessão gráfica aberta (e abre a janela por alguns segundos); o fundo vem de `scripts/dmg/` e pode ser redesenhado com `scripts/dmg/make-background.py` (Pillow). O `build.sh` assina com o certificado autoassinado "Printou" quando ele está no Keychain; crie-o uma vez com `scripts/make-signing-cert.sh <pasta>` (a pasta recebe o `printou-assinatura.p12`, a cópia de segurança da chave, que fica fora do repositório). Com ele, as permissões do macOS persistem entre builds, e a release usa o mesmo certificado. Sem ele, o `build.sh` cai no certificado "Apple Development" ou, se não houver nenhum, em assinatura ad-hoc, e avisa que as permissões não vão persistir: o macOS pede as permissões de novo a cada build.
 
 ### Testes
 
@@ -147,7 +150,8 @@ cp -f .build/debug/Printou .build/debug/PrintouTeste
 
 ## Limitações
 
-- Não notarizado (veja acima) e só para Apple Silicon.
+- Não notarizado (veja acima) e só para Apple Silicon. O certificado é autoassinado, então o Gatekeeper não o reconhece; o instalador por curl tira a quarentena.
+- As permissões do macOS persistem entre versões assinadas com o mesmo certificado. A primeira atualização para a versão com o certificado novo (1.2.4) pede cada permissão uma última vez.
 - Se o app travar no meio de uma gravação, só os trechos já finalizados (antes de uma pausa) são recuperáveis; o trecho em andamento costuma ser perdido.
 - A qualidade da captura com rolagem depende da página (cabeçalhos fixos e conteúdo que carrega ao rolar podem atrapalhar).
 - Interface em português do Brasil.
