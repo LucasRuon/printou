@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera o instalador .dmg do Printou (assinatura ad-hoc, sem notarização), com a janela de instalação
+# Gera o instalador .dmg do Printou (assinado pelo build.sh, sem notarização), com a janela de instalação
 # (fundo, seta, Printou.app e atalho para Aplicativos) e o ícone do app no disco.
 #   ./scripts/make-dmg.sh   → build/Printou-<versão>.dmg e build/Printou-<versão>.dmg.sha256
 #   PRINTOU_EXIGIR_DMG_ESTILIZADO=1 falha em vez de entregar o DMG sem fundo (usado na release).
@@ -9,8 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Assinatura ad-hoc: o release não carrega o certificado pessoal de quem compilou.
-PRINTOU_SIGN_IDENTITY="-" ./scripts/build.sh
+# Assina com a identidade que o build.sh escolher: o certificado "Printou" (no CI, o ci-signing.sh define
+# PRINTOU_SIGN_IDENTITY e PRINTOU_SIGN_KEYCHAIN). O mesmo certificado em toda versão mantém as permissões do macOS.
+./scripts/build.sh
 
 APP="build/Printou.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"

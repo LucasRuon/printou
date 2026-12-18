@@ -4,3 +4,5 @@ build/
 *.xcodeproj/xcuserdata
 .claude/settings.local.json
 docs/interno/
+*.p12
+*.key

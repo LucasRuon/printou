@@ -71,6 +71,14 @@ jobs:
             echo "::warning::OCR em português não roda na VM do runner; conferido só localmente."
           fi
 
+      - name: Importar o certificado de assinatura
+        env:
+          PRINTOU_SIGN_P12: ${{ secrets.PRINTOU_SIGN_P12 }}
+          PRINTOU_SIGN_P12_PASSWORD: ${{ secrets.PRINTOU_SIGN_P12_PASSWORD }}
+          # Publicação exige o certificado Printou; sem publicar (PR de fork), o DMG de teste pode sair ad-hoc.
+          MODO: ${{ steps.plan.outputs.publish == 'true' && github.event_name != 'pull_request' && 'publicacao' || 'pr' }}
+        run: scripts/ci-signing.sh import "$MODO"
+
       - name: Gerar o DMG
         env:
           PRINTOU_EXIGIR_DMG_ESTILIZADO: ${{ steps.plan.outputs.publish == 'true' && '1' || '' }}
@@ -79,6 +87,7 @@ jobs:
       - name: Conferir o build da release
         env:
           VERSION: ${{ steps.plan.outputs.version }}
+          PUBLISH: ${{ steps.plan.outputs.publish == 'true' && github.event_name != 'pull_request' }}
         run: |
           app=build/Printou.app
           built=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
@@ -87,6 +96,14 @@ jobs:
             echo "::error::O app saiu com get-task-allow; não publicar."; exit 1
           fi
           codesign --verify --strict "$app"
+          # Ao publicar, o requisito tem de ser o do certificado Printou, não o cdhash de uma assinatura ad-hoc.
+          if [ "$PUBLISH" = true ]; then
+            requirement=$(codesign -d -r- "$app" 2>&1)
+            echo "$requirement"
+            if ! grep -q 'identifier "app.printou.Printou" and certificate leaf = H"' <<<"$requirement"; then
+              echo "::error::O app não saiu assinado com o certificado Printou; não publicar."; exit 1
+            fi
+          fi
           (cd build && shasum -a 256 -c "Printou-$VERSION.dmg.sha256")
           bash -n scripts/install.sh
 
@@ -99,6 +116,10 @@ jobs:
             scripts/install.sh
           if-no-files-found: error
           retention-days: 14
+
+      - name: Apagar o keychain de assinatura
+        if: always()
+        run: scripts/ci-signing.sh cleanup
 
   publish:
     needs: build
