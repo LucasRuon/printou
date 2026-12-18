@@ -792,6 +792,41 @@ enum SelfTestUI {
             expect(r > 200 && g < 80 && b > 200, "a captura saiu magenta, de antes do seletor: \(r),\(g),\(b)")
         }
 
+        await test("seletor: película parada e retângulo no arraste") {
+            expect(Settings.shared.freezeScreen, "\"Congelar a tela\" ligado")
+            let target = try targetWindow(size: CGSize(width: 331, height: 247))
+            guard let screen = target.screen else { throw Problem("a janela de teste ficou fora da tela") }
+            try await pause(200)
+            try await startSelector(.captureArea)
+            guard let overlay = overlays.first(where: { $0.frame == screen.frame }) else { throw Problem("sem seletor na tela") }
+            let t = target.frame, s = screen.backingScaleFactor
+            // Dentro: o centro da janela magenta. Fora: perto do canto de baixo à esquerda, longe dos botões da barra.
+            let shotRect = CGRect(x: t.minX - screen.frame.minX, y: screen.frame.maxY - t.maxY, width: t.width, height: t.height)
+            @MainActor func sample() async throws -> (inside: (Int, Int, Int), outside: (Int, Int, Int)) {
+                let content = try await ScreenCapture.content()
+                let shot = try await ScreenCapture.snapshot(screen: screen, content: content, sourceRect: shotRect)
+                return (pixel(shot, Int(t.width / 2 * s), Int(t.height / 2 * s)), pixel(shot, Int(24 * s), Int((t.height - 24) * s)))
+            }
+            let idle = try await sample()
+            expect(idle.inside.0 > 120 && abs(idle.inside.0 - idle.outside.0) <= 8,
+                   "antes de pressionar, película uniforme: dentro \(idle.inside), fora \(idle.outside)")
+            @MainActor func local(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x - overlay.frame.minX, y: y - overlay.frame.minY) }
+            let a = local(t.midX - 60, t.midY + 40), b = local(t.midX + 60, t.midY - 40)
+            post(.leftMouseDown, overlay, a)
+            for k in [0.5, 1.0] {
+                try await pause(20)
+                post(.leftMouseDragged, overlay, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k))
+            }
+            try await pause(150)
+            let dragging = try await sample()
+            expect(dragging.inside.0 >= idle.inside.0 + 8, "no arraste, a película sai de dentro: \(dragging.inside), antes \(idle.inside)")
+            expect(dragging.inside.0 >= dragging.outside.0 + 50, "no arraste, o escurecimento fica fora: dentro \(dragging.inside), fora \(dragging.outside)")
+            post(.leftMouseUp, overlay, b)
+            try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty }
+            try await pause(300)
+            removeCaptures()
+        }
+
         await test("seletor: atalho repetido abre um só") {
             try registerShortcut()
             defer { HotKeyCenter.shared.unregister(id: shortcutID) }
