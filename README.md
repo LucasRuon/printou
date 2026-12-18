@@ -51,6 +51,8 @@ It lives in the menu bar and has no external dependencies.
 
 <img src="docs/imagens/en/editor-video.jpg" width="720" align="right" alt="Video editor with cuts and Studio zoom tracks">
 
+
+
 - Trim the beginning and end or **split and remove sections in the middle**. Press S to split or ⌫ to remove a segment. Change the resolution or mute audio.
 - Export MP4, GIF or the current frame as an image. Studio zooms follow your cuts.
 
