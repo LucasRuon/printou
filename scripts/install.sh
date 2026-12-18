@@ -102,10 +102,25 @@ if [ -d "$APP" ] && pgrep -x Printou >/dev/null 2>&1; then
   fi
 fi
 
+HAD_APP=0
+OLD_REQUIREMENT=""
+if [ -d "$APP" ]; then
+  HAD_APP=1
+  OLD_REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p' || true)"
+fi
+NEW_REQUIREMENT="$(codesign -d -r- "$STAGE/Printou.app" 2>&1 | sed -n 's/^designated => //p' || true)"
+
 if [ -d "$APP" ]; then
   $SUDO mv "$APP" "$STAGE/anterior.app"
 fi
 $SUDO mv "$STAGE/Printou.app" "$APP"
+
+if [ "$HAD_APP" = 1 ] && { [ -z "$OLD_REQUIREMENT" ] || [ "$OLD_REQUIREMENT" != "$NEW_REQUIREMENT" ]; }; then
+  info "A assinatura do Printou mudou: o macOS vai pedir as permissões de novo, uma última vez."
+  if ! tccutil reset All app.printou.Printou; then
+    info "As permissões antigas do Printou podem ser removidas em Ajustes › Privacidade e Segurança."
+  fi
+fi
 
 info "Pronto: Printou $VERSION instalado em $APP"
 open "$APP"
