@@ -114,8 +114,8 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** lote 1 (claude opus, S1) em `2400c1a`; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
-- **Boundary:** none closed
+- **Dispatched:** lote 1 (claude opus, S1) em `2400c1a` returned; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
+- **Boundary:** C1-C14 e C17-C20 fechados em `bbe287e`; C15 e C16 esperam a rodada manual com o Lucas
 - **Abandoned:** none
 - **Walked:** none
 
@@ -131,3 +131,4 @@ Os três lotes mexem em arquivos disjuntos e rodam em paralelo; o orquestrador l
 
 Lote 3: verde em `26ca4fd` (1 tentativa); provas rodadas pelo orquestrador, diff do README lido; a leitura independente fica com o Verifier final
 Lote 2: verde em `e4de4ae` (1 tentativa); provas rodadas pelo orquestrador, testes novos lidos (sem assertion fraca)
+Lote 1: verde em `06fcb1d` (1 tentativa); provas rodadas pelo orquestrador; a leitura independente do lote vai junto com o Verifier final (opus novo, feature inteira)
