@@ -79,6 +79,8 @@ Use o mesmo comando para instalar ou atualizar. O script procura o Printou em `/
 - **Versão anterior** — Confere o SHA-256 e a assinatura da nova cópia antes de substituir a antiga na mesma pasta.
 - **Versão igual ou mais recente** — Mantém a instalação válida, sem baixar o DMG nem fechar o app.
 
+Desde a versão 1.2.4, as releases do Printou usam o mesmo certificado de assinatura. As permissões do macOS persistem entre atualizações para Gravação de Tela, Áudio do Sistema, Microfone, Câmera, Monitoramento de Entrada e Acessibilidade. Na primeira atualização a partir de uma versão com assinatura diferente, o instalador limpa as permissões antigas do Printou com `tccutil reset All app.printou.Printou`. O macOS pede cada permissão uma última vez à medida que você usa o recurso correspondente.
+
 Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.3.0 bash`.
 
 ### Pelo DMG
@@ -125,12 +127,17 @@ Todos mudam em **Ajustes › Atalhos**, e há dezenas de outras ações (gravar 
 ```bash
 git clone https://github.com/LucasRuon/printou.git
 cd printou
-./scripts/build.sh            # gera build/Printou.app (assina com o seu certificado de desenvolvedor, ou ad-hoc)
-./scripts/build.sh --install  # também copia para /Applications e abre o app
-./scripts/make-dmg.sh         # gera build/Printou-<versão>.dmg (assinatura ad-hoc, com a janela de instalação)
+./scripts/make-signing-cert.sh  # Cria o certificado local "Printou" uma vez por chaveiro
+./scripts/build.sh              # Gera e assina build/Printou.app
+./scripts/build.sh --install    # Também copia para /Applications e abre o app
+./scripts/make-dmg.sh           # Gera build/Printou-<versão>.dmg com a janela de instalação
 ```
 
-Precisa do Xcode 26 (Swift 6.2). O `make-dmg.sh` usa o Finder para montar a janela de instalação, então precisa de uma sessão gráfica aberta (e abre a janela por alguns segundos). O fundo vem de `scripts/dmg/` e pode ser redesenhado com `scripts/dmg/make-background.py` (Pillow). Com um certificado "Apple Development" no Keychain, o `build.sh` o usa e as permissões do macOS persistem entre builds. Sem ele, assina ad-hoc e o macOS pede as permissões de novo a cada build.
+Precisa do Xcode 26 (Swift 6.2). Rode `make-dmg.sh` numa sessão gráfica aberta. Ele abre o Finder por alguns segundos para montar a janela de instalação. Para mudar o fundo em `scripts/dmg/`, rode `scripts/dmg/make-background.py` com o Pillow instalado.
+
+O script de build dá preferência ao certificado autoassinado "Printou" no Keychain. Rode `scripts/make-signing-cert.sh <pasta>` uma vez para criá-lo. O script salva `printou-assinatura.p12` e `printou-assinatura-senha.txt` na pasta indicada, por padrão `~/Documents/Printou-assinatura`. Guarde uma cópia segura dos dois arquivos fora do repositório.
+
+Continue usando o mesmo certificado para que as permissões persistam entre builds locais. O certificado que você cria tem uma chave própria, então alternar entre builds locais e oficiais pode exigir novas permissões. Sem o certificado "Printou", o `build.sh` dá um aviso e usa Apple Development, Developer ID Application ou assinatura ad-hoc.
 
 ### Testes
 
@@ -148,11 +155,12 @@ cp -f .build/debug/Printou .build/debug/PrintouTeste
 .build/debug/PrintouTeste --selftest-ui /tmp/printou-selftest-ui
 ```
 
-Para conferir o site sem publicá-lo, instale Playwright e PyYAML em um ambiente Python, rode `python3 -m playwright install chromium` e depois `python3 Tests/site-tests.py`. O teste copia as imagens para uma pasta temporária, como faz a publicação no GitHub Pages. Para conferir os READMEs, rode `python3 Tests/docs-tests.py`.
+Para conferir o site sem publicá-lo, instale Playwright e PyYAML em um ambiente Python, rode `python3 -m playwright install chromium` e depois `python3 Tests/site-tests.py`. O teste copia as imagens para uma pasta temporária, como faz a publicação no GitHub Pages. Para conferir os READMEs, rode `python3 Tests/docs-tests.py` e `bash Tests/docs-tests.sh`.
 
 ## Limitações
 
-- Não notarizado (veja acima) e só para Apple Silicon.
+- O Printou só roda em Macs com Apple Silicon. A Apple não notarizou o app, e o Gatekeeper não reconhece o certificado autoassinado. O instalador pelo Terminal remove a quarentena.
+- As permissões do macOS persistem entre versões assinadas com o mesmo certificado. A primeira atualização para o certificado introduzido na versão 1.2.4 pede as permissões uma última vez.
 - Se o app travar no meio de uma gravação, só os trechos já finalizados (antes de uma pausa) são recuperáveis. O trecho em andamento costuma ser perdido.
 - A qualidade da captura com rolagem depende da página (cabeçalhos fixos e conteúdo que carrega ao rolar podem atrapalhar).
 

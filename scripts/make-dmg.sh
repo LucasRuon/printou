@@ -6,8 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Use ad hoc signing to avoid shipping a personal certificate.
-PRINTOU_SIGN_IDENTITY="-" ./scripts/build.sh
+# Let build.sh choose the identity. CI sets PRINTOU_SIGN_IDENTITY and PRINTOU_SIGN_KEYCHAIN.
+# Using the same Printou certificate for each version preserves macOS permissions.
+./scripts/build.sh
 
 APP="build/Printou.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"

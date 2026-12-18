@@ -102,10 +102,28 @@ if [ -d "$APP" ] && pgrep -x Printou >/dev/null 2>&1; then
   fi
 fi
 
+# Read from the mounted image. Only root can access the staging directory under sudo.
+# Ad hoc signatures use an implicit requirement prefixed with a hash.
+requirement() { codesign -d -r- "$1" 2>&1 | sed -n 's/^#* *designated => //p' || true; }
+HAD_APP=0
+OLD_REQUIREMENT=""
+if [ -d "$APP" ]; then
+  HAD_APP=1
+  OLD_REQUIREMENT="$(requirement "$APP")"
+fi
+NEW_REQUIREMENT="$(requirement "$MP/Printou.app")"
+
 if [ -d "$APP" ]; then
   $SUDO mv "$APP" "$STAGE/previous.app"
 fi
 $SUDO mv "$STAGE/Printou.app" "$APP"
+
+if [ "$HAD_APP" = 1 ] && { [ -z "$OLD_REQUIREMENT" ] || [ "$OLD_REQUIREMENT" != "$NEW_REQUIREMENT" ]; }; then
+  info "Printou’s signature changed. macOS will ask for permissions again one last time."
+  if ! tccutil reset All app.printou.Printou; then
+    info "Remove old Printou permissions in System Settings › Privacy & Security."
+  fi
+fi
 
 info "Installed Printou $VERSION at $APP"
 open "$APP"

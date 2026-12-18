@@ -87,6 +87,7 @@ assert "- Docs only (#8)" in notes.compose("o/r", "v1.2.0", "abc", None, pulls[1
 assert "## Install or update" in result.splitlines()
 assert "closes and replaces the existing copy" in result
 assert "Screen Recording permission again" in result
+assert "Updates signed with the same certificate preserve permissions." in result
 assert "SHA-256 of `Printou-1.2.0.dmg`: `abc`" in result.splitlines()
 assert "- Maintenance release." in notes.compose("o/r", "v1.2.0", "abc", None, []).splitlines()
 print("✅ release: English release notes")
@@ -142,5 +143,10 @@ for section, phrases in [
         offset = section.index(phrase, offset) + len(phrase)
 print("✅ release: bilingual first launch guide")
 PY
+
+# Run the signing, installation and documentation checks from the same entry point.
+for suite in signing install docs; do
+    bash "$here/Tests/$suite-tests.sh" || failures=$((failures + 1))
+done
 
 [ "$failures" -eq 0 ]

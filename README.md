@@ -79,6 +79,8 @@ Use the same command to install or update. The script looks for Printou in `/App
 - **Older installation** — Checks the new copy’s SHA-256 and signature before replacing the old copy in the same folder.
 - **Same or newer version** — Keeps the valid installation without downloading the DMG or quitting the app.
 
+Since 1.2.4, Printou releases use the same signing certificate. macOS permissions persist across updates for Screen Recording, System Audio, Microphone, Camera, Input Monitoring and Accessibility. When you first update from a version with a different signature, the installer clears Printou’s old permissions with `tccutil reset All app.printou.Printou`. macOS asks for each permission one last time as you use the corresponding feature.
+
 To install a specific version, reinstall or downgrade, replace `| bash` with `| PRINTOU_VERSION=1.3.0 bash`.
 
 ### DMG
@@ -125,12 +127,17 @@ Customize these in **Settings › Shortcuts**. You can assign dozens of other ac
 ```bash
 git clone https://github.com/LucasRuon/printou.git
 cd printou
-./scripts/build.sh            # Creates build/Printou.app with a developer or ad-hoc signature
-./scripts/build.sh --install  # Also copies it to /Applications and opens it
-./scripts/make-dmg.sh         # Creates build/Printou-<version>.dmg with an ad-hoc signature and installer window
+./scripts/make-signing-cert.sh  # Once per keychain, create your local "Printou" certificate
+./scripts/build.sh              # Create and sign build/Printou.app
+./scripts/build.sh --install    # Also copy it to /Applications and open it
+./scripts/make-dmg.sh           # Create build/Printou-<version>.dmg with an installer window
 ```
 
-Requires Xcode 26 (Swift 6.2). Run `make-dmg.sh` from a graphical session. It briefly opens Finder to lay out the installer window. To change the background in `scripts/dmg/`, run `scripts/dmg/make-background.py` with Pillow installed. When an Apple Development certificate is in your Keychain, `build.sh` uses it so macOS permissions persist between builds. With ad-hoc signing, macOS asks for permissions again after each build.
+Requires Xcode 26 (Swift 6.2). Run `make-dmg.sh` from a graphical session. It briefly opens Finder to lay out the installer window. To change the background in `scripts/dmg/`, run `scripts/dmg/make-background.py` with Pillow installed.
+
+The build script prefers a self-signed certificate named "Printou" in your Keychain. Run `scripts/make-signing-cert.sh <folder>` once to create one. The script saves `printou-assinatura.p12` and `printou-assinatura-senha.txt` in the folder you specify, which defaults to `~/Documents/Printou-assinatura`. Back up both files securely outside the repository.
+
+Keep using the same certificate so permissions persist between local builds. A certificate you create has its own key, so switching between local and official builds can prompt you to grant permissions again. Without the "Printou" certificate, `build.sh` warns you and falls back to Apple Development, Developer ID Application or ad-hoc signing.
 
 ### Tests
 
@@ -148,11 +155,12 @@ cp -f .build/debug/Printou .build/debug/PrintouTeste
 .build/debug/PrintouTeste --selftest-ui /tmp/printou-selftest-ui
 ```
 
-To test the website locally, install Playwright and PyYAML in a Python environment, run `python3 -m playwright install chromium`, then `python3 Tests/site-tests.py`. It stages the images in a temporary folder just as the Pages workflow does. Run `python3 Tests/docs-tests.py` to check both READMEs.
+To test the website locally, install Playwright and PyYAML in a Python environment, run `python3 -m playwright install chromium`, then `python3 Tests/site-tests.py`. It stages the images in a temporary folder just as the Pages workflow does. Run `python3 Tests/docs-tests.py` and `bash Tests/docs-tests.sh` to check both READMEs.
 
 ## Limitations
 
-- The app isn’t notarized and runs on Apple Silicon only.
+- Printou runs on Apple Silicon only. Apple hasn’t notarized the app, and Gatekeeper doesn’t recognize its self-signed certificate. The Terminal installer removes the quarantine flag.
+- macOS permissions persist across versions signed with the same certificate. The first update to the certificate introduced in 1.2.4 prompts you to grant permissions one last time.
 - If the app crashes while recording, only finalized segments (before a pause) can be recovered. The current segment is usually lost.
 - Fixed headers and content that loads during scrolling can affect scrolling screenshots.
 

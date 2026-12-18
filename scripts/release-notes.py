@@ -74,8 +74,8 @@ def compose(repo, tag, sha256, previous, pulls):
         body,
         "## Install or update",
         f"```bash\ncurl -fsSL --retry 3 https://github.com/{repo}/releases/download/{tag}/install.sh | bash\n```",
-        "The installer closes and replaces the existing copy. After an update, macOS may ask for "
-        "Screen Recording permission again. Requires macOS 26 or later and Apple Silicon.",
+        "The installer closes and replaces the existing copy. When updating from a differently signed version, macOS may ask for "
+        "Screen Recording permission again. Updates signed with the same certificate preserve permissions. Requires macOS 26 or later and Apple Silicon.",
         f"SHA-256 of `Printou-{version}.dmg`: `{sha256}`",
     ]
     if previous:

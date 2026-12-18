@@ -67,6 +67,14 @@ jobs:
           cat "$log"
           bash scripts/check-selftest.sh "$log" "$status"
 
+      - name: Import signing certificate
+        env:
+          PRINTOU_SIGN_P12: ${{ secrets.PRINTOU_SIGN_P12 }}
+          PRINTOU_SIGN_P12_PASSWORD: ${{ secrets.PRINTOU_SIGN_P12_PASSWORD }}
+          # Releases require the Printou certificate. Test builds may use ad hoc signing.
+          MODE: ${{ steps.plan.outputs.publish == 'true' && github.event_name != 'pull_request' && 'publicacao' || 'pr' }}
+        run: scripts/ci-signing.sh import "$MODE"
+
       - name: Build DMG
         env:
           PRINTOU_REQUIRE_STYLED_DMG: ${{ steps.plan.outputs.publish == 'true' && '1' || '' }}
@@ -75,6 +83,7 @@ jobs:
       - name: Verify release build
         env:
           VERSION: ${{ steps.plan.outputs.version }}
+          PUBLISH: ${{ steps.plan.outputs.publish == 'true' && github.event_name != 'pull_request' }}
         run: |
           app=build/Printou.app
           built=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
@@ -83,6 +92,14 @@ jobs:
             echo "::error::Cannot publish an app with get-task-allow."; exit 1
           fi
           codesign --verify --strict "$app"
+          # Require the Printou certificate in the designated requirement of a release build.
+          if [ "$PUBLISH" = true ]; then
+            requirement=$(codesign -d -r- "$app" 2>&1)
+            echo "$requirement"
+            if ! grep -q 'identifier "app.printou.Printou" and certificate leaf = H"' <<<"$requirement"; then
+              echo "::error::Publishing requires an app signed with the Printou certificate."; exit 1
+            fi
+          fi
           (cd build && shasum -a 256 -c "Printou-$VERSION.dmg.sha256")
           bash -n scripts/install.sh
 
@@ -95,6 +112,10 @@ jobs:
             scripts/install.sh
           if-no-files-found: error
           retention-days: 14
+
+      - name: Delete temporary signing keychain
+        if: always()
+        run: scripts/ci-signing.sh cleanup
 
   publish:
     needs: build
