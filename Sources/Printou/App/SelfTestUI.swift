@@ -693,13 +693,8 @@ enum SelfTestUI {
             // Sem clique antes e sem esperar a ativação: o primeiro gesto do sistema já é o arraste,
             // 100 ms depois de o seletor aparecer (ninguém reage antes disso; o clique mais cedo é o teste seguinte).
             try await pause(100)
-            // Diagnóstico: o que chegou a este processo, e se o Printou já estava ativo.
-            var arrived: [String] = []
-            let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { event in
-                arrived.append("\(event.type.rawValue)@\(event.window is OverlayWindow ? "seletor" : String(describing: event.window.map { type(of: $0) }))/ativo=\(NSApp.isActive)/\(Int(event.locationInWindow.x)),\(Int(event.locationInWindow.y))")
-                return event
-            }
-            defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+            let mouse = OverlayMouse()
+            defer { mouse.stop() }
             postSystemMouse(.leftMouseDown, a)
             for t in [0.25, 0.5, 0.75, 1.0] {
                 try await pause(16)
@@ -708,11 +703,12 @@ enum SelfTestUI {
             try await pause(16)
             postSystemMouse(.leftMouseUp, b)
             do { try await wait("soltar o mouse fecha o seletor") { overlays.isEmpty } } catch {
-                throw Problem("\(error) — eventos recebidos: \(arrived.isEmpty ? "nenhum" : arrived.joined(separator: ", "))")
+                throw Problem("\(error) — eventos recebidos: \(mouse.summary)")
             }
-            print("NOTA  primeiro arraste: \(arrived.joined(separator: " "))")
-            try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor),
-                                    "primeiro arraste")
+            let first = mouse.events.first
+            expect(first?.type == .leftMouseDown && first?.overlay == true && first?.active == true,
+                   "o primeiro evento é o pressionar no seletor com o Printou ativo: \(mouse.summary)")
+            try await expectCaptureOfDrag(mouse, on: screen, "primeiro arraste")
         }
 
         await test("seletor: clique cedo não trava o seletor") {
@@ -735,6 +731,8 @@ enum SelfTestUI {
                 let name = otherApp ? "com outro app ativo" : "com o Printou ativo"
                 if otherApp { try await goToOtherApp() } else { try await activate() }
                 try await parkSystemMouse(at: a)
+                let mouse = OverlayMouse()
+                defer { mouse.stop() }
                 pressGlobal(kVK_F19)
                 _ = try await waitTimed("\(name): o atalho abre o seletor", since: ProcessInfo.processInfo.systemUptime) { overlays.count == NSScreen.screens.count }
                 try await systemDrag() // no mesmo instante em que o seletor aparece
@@ -748,7 +746,7 @@ enum SelfTestUI {
                     try await systemDrag()
                 }
                 try await wait("\(name): soltar o mouse fecha o seletor") { overlays.isEmpty }
-                try await expectCapture(CGSize(width: area.width * screen.backingScaleFactor, height: area.height * screen.backingScaleFactor), name)
+                try await expectCaptureOfDrag(mouse, on: screen, name)
                 removeCaptures()
             }
         }
@@ -1340,6 +1338,53 @@ enum SelfTestUI {
         guard let image = captures.first.flatMap(readImage) else { throw Problem("\(what): imagem ilegível") }
         expect(image.pixelSize == size, "\(what): \(image.pixelSize), esperado \(size)")
         return image
+    }
+
+    /// 1 imagem cujo tamanho em pontos difere em no máximo 1 pt do último pressionar-soltar que o sistema entregou ao seletor.
+    private static func expectCaptureOfDrag(_ mouse: OverlayMouse, on screen: NSScreen, _ what: String) async throws {
+        try await wait("\(what): entregar a captura") { !captures.isEmpty }
+        try await pause(250)
+        expect(captures.count == 1, "\(what): 1 imagem, vieram \(captures.count)")
+        guard let image = captures.first.flatMap(readImage) else { throw Problem("\(what): imagem ilegível") }
+        guard let drag = mouse.lastDrag else { throw Problem("\(what): nenhum pressionar e soltar chegou ao seletor — \(mouse.summary)") }
+        let got = CGSize(width: image.pixelSize.width / screen.backingScaleFactor, height: image.pixelSize.height / screen.backingScaleFactor)
+        expect(abs(got.width - drag.width) <= 1 && abs(got.height - drag.height) <= 1,
+               "\(what): captura \(got) pt, arraste entregue ao seletor \(drag) pt — \(mouse.summary)")
+    }
+
+    /// Pressionar, arrastar e soltar que chegam a este processo, com o ponto global (AppKit) de cada um.
+    @MainActor private final class OverlayMouse {
+        struct Event { let type: NSEvent.EventType; let point: CGPoint; let overlay: Bool; let active: Bool }
+        private(set) var events: [Event] = []
+        private var monitor: Any?
+
+        init() {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    let point = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? event.locationInWindow
+                    self?.events.append(Event(type: event.type, point: point, overlay: event.window is OverlayWindow, active: NSApp.isActive))
+                }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        /// Retângulo entre o último pressionar e o último soltar numa janela do seletor.
+        var lastDrag: CGSize? {
+            guard let down = events.last(where: { $0.overlay && $0.type == .leftMouseDown }),
+                  let up = events.last(where: { $0.overlay && $0.type == .leftMouseUp }) else { return nil }
+            return CGSize(width: abs(up.point.x - down.point.x), height: abs(up.point.y - down.point.y))
+        }
+
+        var summary: String {
+            events.isEmpty ? "nenhum" : events.map {
+                "\($0.type.rawValue)@\($0.overlay ? "seletor" : "outra")/ativo=\($0.active)/\(String(format: "%.1f,%.1f", $0.point.x, $0.point.y))"
+            }.joined(separator: " ")
+        }
     }
 
     private final class TargetWindow: NSWindow {}
