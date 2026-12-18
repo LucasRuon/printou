@@ -1376,7 +1376,7 @@ enum SelfTestUI {
         return image
     }
 
-    /// 1 imagem do tamanho exato do último pressionar-soltar que o sistema entregou ao seletor, arredondado para fora até o ponto inteiro.
+    /// 1 imagem do tamanho exato do último pressionar-arrastar que o sistema entregou ao seletor, arredondado para fora até o ponto inteiro.
     private static func expectCaptureOfDrag(_ mouse: OverlayMouse, on screen: NSScreen, _ what: String) async throws {
         try await wait("\(what): entregar a captura") { !captures.isEmpty }
         try await pause(250)
@@ -1409,12 +1409,14 @@ enum SelfTestUI {
             monitor = nil
         }
 
-        /// Retângulo entre o último pressionar e o último soltar numa janela do seletor.
+        /// Retângulo entre o último pressionar e o último arrastar antes do último soltar, numa janela do seletor.
+        /// O retângulo do seletor termina no último ponto arrastado: o soltar não o muda.
         var lastDrag: CGRect? {
-            guard let down = events.last(where: { $0.overlay && $0.type == .leftMouseDown }),
-                  let up = events.last(where: { $0.overlay && $0.type == .leftMouseUp }) else { return nil }
-            return CGRect(x: min(down.point.x, up.point.x), y: min(down.point.y, up.point.y),
-                          width: abs(up.point.x - down.point.x), height: abs(up.point.y - down.point.y))
+            guard let upIndex = events.lastIndex(where: { $0.overlay && $0.type == .leftMouseUp }),
+                  let downIndex = events[..<upIndex].lastIndex(where: { $0.overlay && $0.type == .leftMouseDown }) else { return nil }
+            let down = events[downIndex].point
+            let end = events[downIndex..<upIndex].last(where: { $0.overlay && $0.type == .leftMouseDragged })?.point ?? down
+            return CGRect(x: min(down.x, end.x), y: min(down.y, end.y), width: abs(end.x - down.x), height: abs(end.y - down.y))
         }
 
         var summary: String {
