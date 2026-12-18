@@ -143,7 +143,10 @@ final class SelectionSession {
         // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyCrosshair() }
+            MainActor.assumeIsolated {
+                self?.applyCrosshair()
+                if !(NSApp.keyWindow is OverlayWindow) { self?.takeFocus() }
+            }
         }
         // Um clique que chega antes de o sistema registrar o seletor cai no app de baixo e o traz para a frente;
         // o seletor cobre a tela, então volta a ficar com o mouse e o teclado.
@@ -153,6 +156,7 @@ final class SelectionSession {
         }
         marks.begin()
         takeFocus()
+        retryFocus()
         marks.end("foco")
         updateHover(globalCG: globalMouseCG())
         updateScreenHover()
@@ -174,6 +178,19 @@ final class SelectionSession {
         if let index = snapshots.firstIndex(where: { $0.screen == mouseScreen }) {
             overlayWindows[index].makeKeyAndOrderFront(nil)
             overlayWindows[index].makeFirstResponder(views[index])
+        }
+    }
+
+    /// O macOS pode recusar trazer o Printou para a frente; sem a frente, o seletor fica sem teclado e o Esc não fecha.
+    /// Confere a cada 100 ms, até 5 vezes, e pede de novo.
+    private func retryFocus(attempt: Int = 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.continuation != nil else { return }
+                if NSApp.isActive, NSApp.keyWindow is OverlayWindow { return }
+                self.takeFocus()
+                if attempt < 5 { self.retryFocus(attempt: attempt + 1) }
+            }
         }
     }
 
