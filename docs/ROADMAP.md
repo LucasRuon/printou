@@ -16,7 +16,7 @@ Legenda: ✅ tem · 🟡 parcial · ❌ falta
 
 ## Já existe
 
-- **Captura:** área (tela congelada, mira, lupa), tela inteira, janela, área anterior, timer, rolagem vertical e horizontal com prévia, OCR com QR code e links, ícones da mesa, papel de parede personalizado.
+- **Captura:** área (tela congelada), tela inteira, janela, área anterior, timer, rolagem vertical e horizontal com prévia, OCR com QR code e links, ícones da mesa, papel de parede personalizado.
 - **Gravação:** vídeo e GIF, áudio do sistema, microfone e câmera à escolha, cliques e teclas, cursor opcional, barra de opções, contagem, pausa e reinício, esconder o cursor parado, Studio (zoom automático), aviso de disco cheio, recuperação de gravação interrompida.
 - **Editor de imagem:** ferramentas de anotação, cortar e redimensionar, fundos e presets (e fundo automático), minhas cores, duplicar, imprimir, várias imagens na mesma tela (⌘I, ⇧⌘I), tela de desenho que cresce sozinha, projeto `.printou`.
 - **Editor de vídeo:** cortar início e fim, dividir e remover trechos, resolução, sem áudio, MP4/GIF, quadro atual como imagem.

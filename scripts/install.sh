@@ -4,7 +4,7 @@
 #
 # Baixa o DMG com curl (que não marca o arquivo como "baixado da internet"), confere o SHA-256,
 # copia o app para /Applications, tira a quarentena do macOS (o app não é notarizado) e abre.
-# Variáveis opcionais: PRINTOU_VERSION=1.2.2 (versão específica), PRINTOU_DEST=~/Applications.
+# Variáveis opcionais: PRINTOU_VERSION=1.2.3 (versão específica), PRINTOU_DEST=~/Applications.
 set -euo pipefail
 
 REPO="LucasRuon/printou"

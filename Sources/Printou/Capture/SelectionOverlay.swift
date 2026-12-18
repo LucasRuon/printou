@@ -44,10 +44,15 @@ final class SelectionSession {
     private var overlayWindows: [NSWindow] = []
     private var views: [SelectionView] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
+    /// Grava `seletor pronto` quando o seletor está em todos os monitores.
+    private let timing: SelectorTiming?
+    private var activeObserver: NSObjectProtocol?
+    private var resignObserver: NSObjectProtocol?
 
     init(snapshots: [ScreenSnapshot], windows: [WindowInfo], purpose: SelectionPurpose, startInWindowMode: Bool,
          freeze: Bool = true, initialSelection: (displayID: CGDirectDisplayID, rect: CGRect)? = nil,
-         pickScreen: Bool = false) {
+         pickScreen: Bool = false, timing: SelectorTiming? = nil) {
+        self.timing = timing
         self.snapshots = snapshots
         self.windows = windows
         self.purpose = purpose
@@ -55,6 +60,21 @@ final class SelectionSession {
         self.initialSelection = initialSelection
         self.pickScreen = pickScreen
         self.windowMode = startInWindowMode && purpose.allowsWindowMode && !pickScreen
+    }
+
+    /// Na abertura do app: liga o ScreenCaptureKit e monta a dica uma vez, para o primeiro seletor não partir a frio.
+    /// A primeira foto de cada monitor custa ~100 ms a mais; uma de 1 ponto em cada um tira esse custo do primeiro atalho.
+    @discardableResult
+    static func warmUp() -> Task<Void, Never>? {
+        guard CGPreflightScreenCaptureAccess() else { return nil } // sem permissão, nada de pedir agora
+        _ = PassthroughHostingView(rootView: SelectionHint(text: SelectionPurpose.screenshot.hint)).fittingSize
+        nonisolated(unsafe) let screens = NSScreen.screens // a foto só lê o número do monitor
+        return Task {
+            guard let content = try? await ScreenCapture.content() else { return }
+            _ = try? await ScreenCapture.concurrently(screens.indices) { i in
+                try await ScreenCapture.snapshot(screen: screens[i], content: content, sourceRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+        }
     }
 
     var pickedSnapshot: ScreenSnapshot? {
@@ -73,7 +93,10 @@ final class SelectionSession {
     }
 
     private func present() {
+        NSCursor.crosshair.set() // antes do primeiro quadro, mesmo com outro app na frente
+        var marks = StageMarks()
         for snap in snapshots {
+            marks.begin()
             let window = OverlayWindow(contentRect: snap.screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.setFrame(snap.screen.frame, display: false)
             window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
@@ -97,6 +120,7 @@ final class SelectionSession {
             view.frame = container.bounds
             view.autoresizingMask = [.width, .height]
             container.addSubview(view)
+            marks.end("janela")
             let hint = PassthroughHostingView(rootView: SelectionHint(text: hintText))
             hint.sizingOptions = [.intrinsicContentSize]
             hint.translatesAutoresizingMaskIntoConstraints = false
@@ -106,10 +130,55 @@ final class SelectionSession {
                 hint.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -36),
             ])
             window.contentView = container
+            marks.end("dica")
 
             overlayWindows.append(window)
             views.append(view)
+            window.display() // o primeiro quadro já pronto: sem ele, o clique que chega cedo atravessa a janela
+            marks.end("desenho")
             window.orderFrontRegardless()
+            marks.end("frente")
+        }
+        let built = ProcessInfo.processInfo.systemUptime
+        // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
+        activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyCrosshair()
+                if !(NSApp.keyWindow is OverlayWindow) { self?.takeFocus() }
+            }
+        }
+        // Um clique que chega antes de o sistema registrar o seletor cai no app de baixo e o traz para a frente;
+        // o seletor cobre a tela, então volta a ficar com o mouse e o teclado.
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeFocus() }
+        }
+        marks.begin()
+        takeFocus()
+        retryFocus()
+        marks.end("foco")
+        updateHover(globalCG: globalMouseCG())
+        updateScreenHover()
+        applyCrosshair()
+        marks.end("cursor")
+        CATransaction.flush() // põe as janelas na tela agora, não no fim da volta do laço
+        marks.end("flush")
+        if let timing {
+            CaptureLog.selectorReady(ms: CaptureLog.ms(since: timing.start), photos: timing.photosMs, screens: overlayWindows.count)
+            CaptureLog.selectorStages(timing, built: built, shown: ProcessInfo.processInfo.systemUptime)
+            CaptureLog.selectorDetail(marks.summary)
+        }
+    }
+
+    /// Só o `--selftest-ui` liga: o próximo pedido de frente não é feito, como se o macOS o recusasse.
+    nonisolated(unsafe) static var skipNextActivation = false
+
+    private func takeFocus() {
+        guard continuation != nil else { return }
+        if Self.skipNextActivation {
+            Self.skipNextActivation = false
+            return
         }
         NSApp.activate(ignoringOtherApps: true)
         let mouseScreen = NSScreen.withMouse()
@@ -117,8 +186,24 @@ final class SelectionSession {
             overlayWindows[index].makeKeyAndOrderFront(nil)
             overlayWindows[index].makeFirstResponder(views[index])
         }
-        updateHover(globalCG: globalMouseCG())
-        updateScreenHover()
+    }
+
+    /// O macOS pode recusar trazer o Printou para a frente; sem a frente, o seletor fica sem teclado e o Esc não fecha.
+    /// Confere a cada 100 ms, até 5 vezes, e pede de novo.
+    private func retryFocus(attempt: Int = 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.continuation != nil else { return }
+                if NSApp.isActive, NSApp.keyWindow is OverlayWindow { return }
+                self.takeFocus()
+                if attempt < 5 { self.retryFocus(attempt: attempt + 1) }
+            }
+        }
+    }
+
+    private func applyCrosshair() {
+        guard continuation != nil else { return }
+        for (window, view) in zip(overlayWindows, views) { window.invalidateCursorRects(for: view) }
         NSCursor.crosshair.set()
     }
 
@@ -135,6 +220,9 @@ final class SelectionSession {
     func finish(_ result: SelectionResult?) {
         guard let continuation else { return }
         self.continuation = nil
+        for observer in [activeObserver, resignObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+        activeObserver = nil
+        resignObserver = nil
         for w in overlayWindows {
             w.orderOut(nil)
             // Com um diálogo modal aberto, a janela fechada ainda vive e recebe o movimento do mouse.
@@ -177,7 +265,6 @@ final class SelectionView: NSView {
     private var spaceHeld = false
     private var lastDrag: CGPoint = .zero
     private var mouse: CGPoint = .zero
-    private var mouseInside = false
 
     init(snapshot: ScreenSnapshot, session: SelectionSession) {
         self.snap = snapshot
@@ -188,7 +275,6 @@ final class SelectionView: NSView {
         let p = NSEvent.mouseLocation
         if snapshot.screen.frame.contains(p) {
             mouse = CGPoint(x: p.x - snapshot.screen.frame.minX, y: snapshot.screen.frame.maxY - p.y)
-            mouseInside = true
         }
     }
 
@@ -201,6 +287,33 @@ final class SelectionView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    /// Pedidos de redesenho desde a criação; o autoteste confere que mover o mouse não pede nenhum.
+    private(set) var redrawRequests = 0
+    override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set {
+            if newValue { redrawRequests += 1 } // o pedido, mesmo sem janela (aí `needsDisplay` lê sempre `false`)
+            super.needsDisplay = newValue
+        }
+    }
+
+    /// Sem nada a marcar, a película uniforme vai como cor da camada: nada de desenhar e enviar uma imagem
+    /// do tamanho da tela no primeiro quadro, o trecho mais caro de abrir o seletor. Com seleção, janela ou tela
+    /// em destaque, `draw(_:)` volta a desenhar tudo.
+    override var wantsUpdateLayer: Bool {
+        !session.pickScreen && !session.windowMode && !(selection.map { $0.width > 0 && $0.height > 0 } ?? false)
+    }
+
+    override func updateLayer() {
+        layer?.contents = nil
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(session.freeze ? 0.08 : 0.2).cgColor
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if !wantsUpdateLayer { layer?.backgroundColor = .clear } // a película fica por conta do desenho
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func updateTrackingAreas() {
@@ -210,6 +323,8 @@ final class SelectionView: NSView {
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
     private func toGlobalCG(_ p: CGPoint) -> CGPoint {
         CGPoint(x: p.x + snap.screen.cgFrame.minX, y: p.y + snap.screen.cgFrame.minY)
@@ -227,22 +342,18 @@ final class SelectionView: NSView {
     // MARK: Eventos
 
     override func mouseEntered(with event: NSEvent) {
-        mouseInside = true
         session.updateScreenHover()
-        needsDisplay = true
     }
-    override func mouseExited(with event: NSEvent) { mouseInside = false; needsDisplay = true }
 
     override func mouseMoved(with event: NSEvent) {
         mouse = point(event)
-        mouseInside = true
         NSCursor.crosshair.set()
         session.updateHover(globalCG: toGlobalCG(mouse))
         session.updateScreenHover()
-        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
+        NSCursor.crosshair.set()
         window?.makeKey()
         window?.makeFirstResponder(self)
         let p = point(event)
@@ -394,78 +505,24 @@ final class SelectionView: NSView {
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.9).cgColor)
             ctx.setLineWidth(1)
             ctx.stroke(sel.insetBy(dx: -0.5, dy: -0.5))
-            let label = "\(Int((sel.width * snap.scale).rounded())) × \(Int((sel.height * snap.scale).rounded()))"
+            let label = sizeLabel ?? ""
             var origin = CGPoint(x: sel.maxX + 8, y: sel.maxY + 8)
             if origin.y + 26 > bounds.maxY { origin.y = sel.maxY - 30 }
             if origin.x + 110 > bounds.maxX { origin.x = sel.maxX - 118 }
             drawLabel(label, at: origin, centered: false)
-            if dragStart != nil, Settings.shared.magnifier { drawLoupe(ctx) }
         } else {
             ctx.setFillColor(NSColor.black.withAlphaComponent(session.freeze ? 0.08 : 0.2).cgColor)
             ctx.fill(bounds)
-            if mouseInside {
-                if Settings.shared.crosshair { drawCrosshair(ctx) }
-                if Settings.shared.magnifier { drawLoupe(ctx) }
-            }
         }
     }
 
-    private func drawCrosshair(_ ctx: CGContext) {
-        ctx.saveGState()
-        ctx.setLineWidth(1)
-        ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.withAlphaComponent(0.6).cgColor)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.75).cgColor)
-        let x = mouse.x.rounded() + 0.5, y = mouse.y.rounded() + 0.5
-        ctx.move(to: CGPoint(x: x, y: 0)); ctx.addLine(to: CGPoint(x: x, y: bounds.height))
-        ctx.move(to: CGPoint(x: 0, y: y)); ctx.addLine(to: CGPoint(x: bounds.width, y: y))
-        ctx.strokePath()
-        ctx.restoreGState()
+    /// Rótulo do tamanho da seleção em pixels, `<largura> × <altura>`; `nil` sem seleção.
+    var sizeLabel: String? {
+        guard let sel = selection, sel.width > 0, sel.height > 0 else { return nil }
+        return "\(Int((sel.width * snap.scale).rounded())) × \(Int((sel.height * snap.scale).rounded()))"
     }
 
-    /// Lupa com os pixels ampliados em volta do cursor.
-    private func drawLoupe(_ ctx: CGContext) {
-        let pixels: CGFloat = 15
-        let size: CGFloat = 120
-        let s = snap.scale
-        let px = CGRect(x: (mouse.x * s).rounded() - pixels / 2, y: (mouse.y * s).rounded() - pixels / 2, width: pixels, height: pixels)
-        guard let crop = snap.image.cropping(to: px.integral) else { return }
-
-        var origin = CGPoint(x: mouse.x + 24, y: mouse.y + 24)
-        if origin.x + size > bounds.maxX { origin.x = mouse.x - 24 - size }
-        if origin.y + size + 28 > bounds.maxY { origin.y = mouse.y - 24 - size - 28 }
-        let rect = CGRect(origin: origin, size: CGSize(width: size, height: size))
-
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: NSColor.black.withAlphaComponent(0.5).cgColor)
-        let clip = CGPath(roundedRect: rect, cornerWidth: 10, cornerHeight: 10, transform: nil)
-        ctx.addPath(clip)
-        ctx.setFillColor(NSColor.black.cgColor)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.saveGState()
-        ctx.addPath(clip)
-        ctx.clip()
-        ctx.interpolationQuality = .none
-        drawImageTopLeft(crop, in: rect, ctx: ctx)
-        let cell = size / pixels
-        let center = CGRect(x: rect.minX + cell * floor(pixels / 2), y: rect.minY + cell * floor(pixels / 2), width: cell, height: cell)
-        ctx.setStrokeColor(NSColor.white.cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.stroke(center)
-        ctx.restoreGState()
-
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.8).cgColor)
-        ctx.setLineWidth(2)
-        ctx.addPath(clip)
-        ctx.strokePath()
-
-        if Settings.shared.showCoordinates {
-            drawLabel("\(Int(mouse.x)), \(Int(mouse.y))", at: CGPoint(x: rect.midX, y: rect.maxY + 6), centered: true, top: true)
-        }
-    }
-
-    private func drawLabel(_ text: String, at point: CGPoint, centered: Bool, top: Bool = false) {
+    private func drawLabel(_ text: String, at point: CGPoint, centered: Bool) {
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -473,7 +530,7 @@ final class SelectionView: NSView {
         let str = NSAttributedString(string: text, attributes: attrs)
         let size = str.size()
         var r = CGRect(x: point.x, y: point.y, width: size.width + 14, height: size.height + 8)
-        if centered { r.origin.x -= r.width / 2; if !top { r.origin.y -= r.height / 2 } }
+        if centered { r.origin.x -= r.width / 2; r.origin.y -= r.height / 2 }
         let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
         NSColor.black.withAlphaComponent(0.72).setFill()
         path.fill()

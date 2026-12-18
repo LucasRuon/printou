@@ -8,6 +8,8 @@ final class HotKeyCenter {
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var handlers: [UInt32: () -> Void] = [:]
     private var installed = false
+    /// Instante (`systemUptime`) do atalho cujo handler está rodando agora; `nil` fora dele.
+    private(set) var pressTime: TimeInterval?
     private let signature: OSType = 0x5052_5455 // "PRTU"
 
     private func installIfNeeded() {
@@ -22,12 +24,19 @@ final class HotKeyCenter {
             )
             guard status == noErr else { return status }
             let id = hotKeyID.id
-            MainLoop.run { HotKeyCenter.shared.fire(id) }
+            // A hora do evento conta a espera na fila, quando a janela principal está ocupada.
+            let now = ProcessInfo.processInfo.systemUptime, time = GetEventTime(event)
+            let pressed = time > 0 && time <= now && now - time < 2 ? time : now
+            MainLoop.run { HotKeyCenter.shared.fire(id, pressedAt: pressed) }
             return noErr
         }, 1, &spec, nil, nil)
     }
 
-    private func fire(_ id: UInt32) { handlers[id]?() }
+    private func fire(_ id: UInt32, pressedAt time: TimeInterval) {
+        pressTime = time
+        defer { pressTime = nil }
+        handlers[id]?()
+    }
 
     /// Retorna `false` quando o atalho já está em uso por outro app.
     @discardableResult

@@ -42,7 +42,7 @@ struct CaptureCursor {
 }
 
 enum CaptureError: LocalizedError {
-    case displayNotFound, windowNotFound, cropFailed, controlsUnavailable
+    case displayNotFound, windowNotFound, cropFailed, controlsUnavailable, simulated
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +50,7 @@ enum CaptureError: LocalizedError {
         case .windowNotFound: "A janela não está mais disponível."
         case .cropFailed: "Não foi possível recortar a imagem."
         case .controlsUnavailable: "Não foi possível ocultar os controles da rolagem."
+        case .simulated: "Falha simulada ao fotografar as telas."
         }
     }
 }
@@ -94,13 +95,32 @@ enum ScreenCapture {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    static func snapshotAll(content: SCShareableContent) async throws -> [ScreenSnapshot] {
-        var result: [ScreenSnapshot] = []
-        for screen in NSScreen.screens {
-            let image = try await snapshot(screen: screen, content: content)
-            result.append(ScreenSnapshot(screen: screen, image: image))
+    /// Só o `--selftest-ui` liga: a próxima foto do seletor falha como um erro do ScreenCaptureKit.
+    nonisolated(unsafe) static var failNextPreparation = false
+
+    /// Uma foto por monitor, todas ao mesmo tempo, na ordem de `screens`.
+    static func snapshotAll(screens: [NSScreen], content: SCShareableContent) async throws -> [ScreenSnapshot] {
+        if failNextPreparation {
+            failNextPreparation = false
+            throw CaptureError.simulated
         }
-        return result
+        nonisolated(unsafe) let list = screens // a foto só lê o número do monitor, como antes
+        let images = try await concurrently(list.indices) { i in try await snapshot(screen: list[i], content: content) }
+        return zip(screens, images).map { ScreenSnapshot(screen: $0, image: $1) }
+    }
+
+    /// Roda `operation` em todos os itens ao mesmo tempo e devolve os resultados na ordem dos itens.
+    static func concurrently<Items: Collection, Result: Sendable>(
+        _ items: Items, _ operation: @escaping @Sendable (Items.Element) async throws -> Result
+    ) async throws -> [Result] where Items.Element: Sendable {
+        try await withThrowingTaskGroup(of: (Int, Result).self) { group in
+            for (i, item) in items.enumerated() {
+                group.addTask { (i, try await operation(item)) }
+            }
+            var results = [Result?](repeating: nil, count: items.count)
+            for try await (i, result) in group { results[i] = result }
+            return results.compactMap { $0 }
+        }
     }
 
     static func selectionImage(initial: CGImage, frame: CGRect, freeze: Bool, rect: CGRect?,

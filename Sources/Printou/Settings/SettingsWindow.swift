@@ -513,7 +513,6 @@ private struct ScreenshotsPane: View {
                     Text("Mostrar o cursor nas capturas")
                     Text("Vale para tela inteira e timer.")
                 }
-                Toggle("Mostrar coordenadas", isOn: $settings.showCoordinates)
             }
             Section("Capturas de janela") {
                 Toggle("Capturar a sombra da janela", isOn: $settings.windowShadow)
@@ -524,10 +523,6 @@ private struct ScreenshotsPane: View {
                 }
                 .disabled(settings.windowBackground == .transparent)
                 Note("O fundo é escolhido em Papel de parede.")
-            }
-            Section("Mira") {
-                Toggle("Mostrar linhas de mira", isOn: $settings.crosshair)
-                Toggle("Mostrar lupa", isOn: $settings.magnifier)
             }
         }
     }
