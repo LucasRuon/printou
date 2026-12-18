@@ -647,6 +647,7 @@ enum SelfTestUI {
             expect(ms <= 300, "seletor em todas as telas em \(ms) ms (limite 300)")
             expect(shortcutPresses == 1, "a ação dispara 1 vez: \(shortcutPresses)")
             try await expectOneReady("atalho", since: before)
+            print("NOTA  atalho a frio: \(ms) ms — \((try? logLines("captura-etapas").last) ?? "sem etapas")")
             try await closeSelector("atalho")
         }
 
@@ -1340,7 +1341,7 @@ enum SelfTestUI {
         return image
     }
 
-    /// 1 imagem cujo tamanho em pontos difere em no máximo 1 pt do último pressionar-soltar que o sistema entregou ao seletor.
+    /// 1 imagem do tamanho exato do último pressionar-soltar que o sistema entregou ao seletor, arredondado para fora até o ponto inteiro.
     private static func expectCaptureOfDrag(_ mouse: OverlayMouse, on screen: NSScreen, _ what: String) async throws {
         try await wait("\(what): entregar a captura") { !captures.isEmpty }
         try await pause(250)
@@ -1348,8 +1349,8 @@ enum SelfTestUI {
         guard let image = captures.first.flatMap(readImage) else { throw Problem("\(what): imagem ilegível") }
         guard let drag = mouse.lastDrag else { throw Problem("\(what): nenhum pressionar e soltar chegou ao seletor — \(mouse.summary)") }
         let got = CGSize(width: image.pixelSize.width / screen.backingScaleFactor, height: image.pixelSize.height / screen.backingScaleFactor)
-        expect(abs(got.width - drag.width) <= 1 && abs(got.height - drag.height) <= 1,
-               "\(what): captura \(got) pt, arraste entregue ao seletor \(drag) pt — \(mouse.summary)")
+        expect(got == drag.integral.size,
+               "\(what): captura \(got) pt, arraste entregue ao seletor \(drag) pt (inteiro: \(drag.integral.size)) — \(mouse.summary)")
     }
 
     /// Pressionar, arrastar e soltar que chegam a este processo, com o ponto global (AppKit) de cada um.
@@ -1374,10 +1375,11 @@ enum SelfTestUI {
         }
 
         /// Retângulo entre o último pressionar e o último soltar numa janela do seletor.
-        var lastDrag: CGSize? {
+        var lastDrag: CGRect? {
             guard let down = events.last(where: { $0.overlay && $0.type == .leftMouseDown }),
                   let up = events.last(where: { $0.overlay && $0.type == .leftMouseUp }) else { return nil }
-            return CGSize(width: abs(up.point.x - down.point.x), height: abs(up.point.y - down.point.y))
+            return CGRect(x: min(down.point.x, up.point.x), y: min(down.point.y, up.point.y),
+                          width: abs(up.point.x - down.point.x), height: abs(up.point.y - down.point.y))
         }
 
         var summary: String {
