@@ -50,8 +50,12 @@ cat > "$stubs/codesign" <<'STUB'
 #!/bin/bash
 [ "$1" = --verify ] && exit 0
 [ "$1" = -d ] && [ "$2" = -r- ] || exit 1
-printf 'designated => '
-cat "${@: -1}/Contents/requisito.txt"
+target=${@: -1}
+# Com sudo, o STAGE (<destino>/.printou.*) é do root e o usuário não o lê.
+case "$target" in */.printou.*) echo "$target: Permission denied" >&2; exit 1 ;; esac
+requirement=$(cat "$target/Contents/requisito.txt")
+# Formato real: o ad-hoc sai como requisito implícito, com "# " na frente.
+case "$requirement" in cdhash*) printf '# designated => %s\n' "$requirement" ;; *) printf 'designated => %s\n' "$requirement" ;; esac
 STUB
 cat > "$stubs/tccutil" <<'STUB'
 #!/bin/bash
@@ -94,7 +98,7 @@ PLIST
 }
 case_number=0
 run_case() {
-    local old_version=$1 old_requirement=$2 new_version=$3 fail=$4
+    local old_version=$1 old_requirement=$2 new_version=$3 fail=$4 new_requirement=${5:-$cert}
     case_number=$((case_number + 1))
     case_root="$root/case-$case_number"
     export PRINTOU_DEST="$case_root/dest" SOURCE_APP="$case_root/source/Printou.app"
@@ -104,7 +108,7 @@ run_case() {
     : > "$TCC_LOG"
     app="$PRINTOU_DEST/Printou.app"
     [ -z "$old_version" ] || bundle "$app" "$old_version" "$old_requirement"
-    bundle "$SOURCE_APP" "$new_version" "$cert"
+    bundle "$SOURCE_APP" "$new_version" "$new_requirement"
     status=0
     bash "$here/scripts/install.sh" > "$case_root/output" 2>&1 || status=$?
 }
@@ -148,5 +152,11 @@ run_case 1.2.3 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' 1.2.4 1
 check "falha do tccutil não derruba a instalação" failed_reset
 run_case 1.2.4 "$cert" 1.2.4 0
 check "versão já atualizada não mexe nas permissões" up_to_date
+run_case 1.2.5 "$cert" 1.2.4 0
+check "versão instalada mais nova que a publicada não mexe nas permissões" up_to_date
+run_case 1.2.4 "$cert" 1.2.5 0
+check "instalador lê o requisito novo sem ler o STAGE do root" kept
+PRINTOU_VERSION=1.2.3 run_case 1.2.3 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' 1.2.3 0 'cdhash H"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+check "reinstalar a mesma versão ad-hoc não mexe nas permissões" kept
 check "testes do instalador usam dublê do tccutil e nenhuma rede" isolated
 [ "$failures" = 0 ]

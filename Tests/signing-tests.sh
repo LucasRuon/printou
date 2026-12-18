@@ -96,6 +96,10 @@ empty_kc="$root/vazio.keychain-db"
 new_keychain "$empty_kc"
 PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$here/build/assinatura-no-repo" > /dev/null 2>&1
 inrepo_rc=$?
+# A mesma pasta do repositório escrita com outra caixa (o APFS padrão não diferencia).
+caixa_dir="$(printf '%s' "$here" | tr '[:upper:]' '[:lower:]')/build/assinatura-caixa"
+PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$caixa_dir" > /dev/null 2>&1
+caixa_rc=$?
 set -e
 
 cert_created_signs() {
@@ -122,6 +126,12 @@ cert_created_signs() {
 }
 check "certificado criado assina e exporta o p12" cert_created_signs
 
+other_case_refused() {
+    [ "$caixa_rc" != 0 ] && [ ! -e "$here/build/assinatura-caixa" ] && [ -z "$(printou_sha1s "$empty_kc")" ]
+}
+check "pasta do repositório escrita com outra caixa é recusada" other_case_refused
+rm -rf "$here/build/assinatura-caixa"
+
 existing_not_recreated() {
     local rc=0
     PRINTOU_KEYCHAIN="$kc" scripts/make-signing-cert.sh "$root/assinatura2" || rc=$?
@@ -145,12 +155,17 @@ printou='  2) 2222222222222222222222222222222222222222 "Printou" (CSSMERR_TP_NOT
 echo "Policy: Code Signing"
 if [ "$valid" = 0 ]; then
     echo "  Matching identities"
-    case "$FAKE_IDS" in both) echo "$dev"; echo "$printou" ;; dev) echo "$dev" ;; esac
+    case "$FAKE_IDS" in
+        both) echo "$dev"; echo "$printou" ;;
+        dev) echo "$dev" ;;
+        parecido) echo '  2) 3333333333333333333333333333333333333333 "Printou Teste" (CSSMERR_TP_NOT_TRUSTED)'; echo "$dev" ;;
+        vencido) echo '  2) 4444444444444444444444444444444444444444 "Printou" (CSSMERR_TP_CERT_EXPIRED)'; echo "$dev" ;;
+    esac
     echo "     identities found"
     echo
 fi
 echo "  Valid identities only"
-case "$FAKE_IDS" in both | dev) echo "$dev" ;; esac
+case "$FAKE_IDS" in both | dev | parecido | vencido) echo "$dev" ;; esac
 echo "     valid identities found"
 SH
 chmod +x "$fakebin/security"
@@ -179,6 +194,14 @@ no_cert() {
     warns
 }
 check "sem certificado assina ad-hoc e avisa" no_cert
+
+not_printou() { # <parecido|vencido>: só o nome comum exatamente "Printou", e válido, conta
+    choose "$1" || return 1
+    [ "$(cat "$root/id.out")" = "Apple Development: Teste (ABCDE12345)" ] || return 1
+    warns
+}
+check "certificado com nome parecido com Printou não é escolhido" not_printou parecido
+check "certificado Printou vencido não é escolhido" not_printou vencido
 
 # --- assinatura real com o certificado do keychain temporário --------------------------------------------
 fake_app "$root/app1/Printou.app" /bin/ls 1

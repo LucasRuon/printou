@@ -71,8 +71,10 @@ abs_path() {
     echo "$(cd "$p" && pwd -P)$rest"
 }
 OUT_ABS="$(abs_path "$OUT")"
-case "$OUT_ABS/" in
-    "$REPO"/*) die "a pasta de saída ($OUT_ABS) fica dentro do repositório; escolha uma pasta fora dele." ;;
+# Sem diferenciar maiúsculas: no APFS padrão, /Users/x/developer/printou é a mesma pasta que /Users/x/Developer/printou.
+minusculas() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+case "$(minusculas "$OUT_ABS")/" in
+    "$(minusculas "$REPO")"/*) die "a pasta de saída ($OUT_ABS) fica dentro do repositório; escolha uma pasta fora dele." ;;
 esac
 P12="$OUT_ABS/printou-assinatura.p12"
 PASSFILE="$OUT_ABS/printou-assinatura-senha.txt"

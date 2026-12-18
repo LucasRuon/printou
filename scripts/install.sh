@@ -102,13 +102,16 @@ if [ -d "$APP" ] && pgrep -x Printou >/dev/null 2>&1; then
   fi
 fi
 
+# Requisito de assinatura ("# designated => cdhash …" no ad-hoc, "designated => identifier …" com certificado).
+# O do app novo vem do disco montado: com sudo, o STAGE pertence ao root e o usuário não o lê.
+requisito() { codesign -d -r- "$1" 2>&1 | sed -n 's/^#* *designated => //p' || true; }
 HAD_APP=0
 OLD_REQUIREMENT=""
 if [ -d "$APP" ]; then
   HAD_APP=1
-  OLD_REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p' || true)"
+  OLD_REQUIREMENT="$(requisito "$APP")"
 fi
-NEW_REQUIREMENT="$(codesign -d -r- "$STAGE/Printou.app" 2>&1 | sed -n 's/^designated => //p' || true)"
+NEW_REQUIREMENT="$(requisito "$MP/Printou.app")"
 
 if [ -d "$APP" ]; then
   $SUDO mv "$APP" "$STAGE/anterior.app"
