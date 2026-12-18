@@ -105,6 +105,7 @@ final class CaptureCoordinator {
         pendingImageHandler = imageHandler
         busy = true
         Task {
+            let taskStart = ProcessInfo.processInfo.systemUptime
             defer {
                 busy = false
                 pendingImageHandler?(nil, 1)
@@ -117,13 +118,15 @@ final class CaptureCoordinator {
             defer { if hidIcons { DesktopIcons.restoreAfterCapture() } }
             do {
                 let content = try await ScreenCapture.content()
+                let contentEnd = ProcessInfo.processInfo.systemUptime
                 let cursor = freeze && showCursor ? CaptureCursor.current() : nil
                 // As fotos correm fora da janela principal; enquanto isso, a lista de janelas.
                 let screens = NSScreen.screens, photosStart = ProcessInfo.processInfo.systemUptime
                 async let photos = ScreenCapture.snapshotAll(screens: screens, content: content)
                 let windows = purpose.allowsWindowMode && !pickScreen ? ScreenCapture.onScreenWindows(in: content) : []
                 let snapshots = try await photos
-                let timing = SelectorTiming(start: start, photosMs: CaptureLog.ms(since: photosStart))
+                let timing = SelectorTiming(start: start, photosMs: CaptureLog.ms(since: photosStart), taskStart: taskStart,
+                                            contentEnd: contentEnd, photosEnd: ProcessInfo.processInfo.systemUptime)
                 let remember = (purpose == .allInOne && s.allInOneRemember) || (purpose == .record && s.recRememberSelection)
                 let session = SelectionSession(snapshots: snapshots, windows: windows, purpose: purpose,
                                                startInWindowMode: startInWindowMode, freeze: freeze,

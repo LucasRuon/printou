@@ -63,15 +63,17 @@ final class SelectionSession {
     }
 
     /// Na abertura do app: liga o ScreenCaptureKit e monta a dica uma vez, para o primeiro seletor não partir a frio.
-    /// A primeira foto do processo custa ~100 ms a mais; uma de 1 ponto aqui tira esse custo do primeiro atalho.
+    /// A primeira foto de cada monitor custa ~100 ms a mais; uma de 1 ponto em cada um tira esse custo do primeiro atalho.
     @discardableResult
     static func warmUp() -> Task<Void, Never>? {
         guard CGPreflightScreenCaptureAccess() else { return nil } // sem permissão, nada de pedir agora
         _ = PassthroughHostingView(rootView: SelectionHint(text: SelectionPurpose.screenshot.hint)).fittingSize
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        nonisolated(unsafe) let screens = NSScreen.screens // a foto só lê o número do monitor
         return Task {
-            guard let screen, let content = try? await ScreenCapture.content() else { return }
-            _ = try? await ScreenCapture.snapshot(screen: screen, content: content, sourceRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard let content = try? await ScreenCapture.content() else { return }
+            _ = try? await ScreenCapture.concurrently(screens.indices) { i in
+                try await ScreenCapture.snapshot(screen: screens[i], content: content, sourceRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
         }
     }
 
@@ -131,6 +133,7 @@ final class SelectionSession {
             window.display() // o primeiro quadro já pronto: sem ele, o clique que chega cedo atravessa a janela
             window.orderFrontRegardless()
         }
+        let built = ProcessInfo.processInfo.systemUptime
         // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in
@@ -149,6 +152,7 @@ final class SelectionSession {
         CATransaction.flush() // põe as janelas na tela agora, não no fim da volta do laço
         if let timing {
             CaptureLog.selectorReady(ms: CaptureLog.ms(since: timing.start), photos: timing.photosMs, screens: overlayWindows.count)
+            CaptureLog.selectorStages(timing, built: built, shown: ProcessInfo.processInfo.systemUptime)
         }
     }
 
