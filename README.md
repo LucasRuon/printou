@@ -12,7 +12,7 @@ Fica na barra de menus, sem dependências externas.
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111?logo=apple)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-ff8a2a)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
-![Versão 1.2.2](https://img.shields.io/badge/vers%C3%A3o-1.2.2-blue)
+![Versão 1.2.3](https://img.shields.io/badge/vers%C3%A3o-1.2.3-blue)
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
 </div>
@@ -76,7 +76,7 @@ Use o mesmo comando para instalar ou atualizar. O script procura o Printou em `/
 - **Versão anterior:** confere o SHA-256 e a assinatura da nova cópia antes de substituir a antiga na mesma pasta.
 - **Versão igual ou mais recente:** mantém a instalação válida, sem baixar o DMG nem fechar o app.
 
-Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.2 bash`.
+Para instalar uma versão específica, inclusive para reinstalar ou voltar a uma versão anterior, substitua `| bash` por `| PRINTOU_VERSION=1.2.3 bash`.
 
 ### Pelo DMG
 
