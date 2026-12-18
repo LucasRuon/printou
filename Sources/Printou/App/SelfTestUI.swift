@@ -647,7 +647,7 @@ enum SelfTestUI {
             expect(ms <= 300, "seletor em todas as telas em \(ms) ms (limite 300)")
             expect(shortcutPresses == 1, "a ação dispara 1 vez: \(shortcutPresses)")
             try await expectOneReady("atalho", since: before)
-            print("NOTA  atalho a frio: \(ms) ms — \((try? logLines("captura-etapas").last) ?? "sem etapas")")
+            print("NOTA  atalho a frio: \(ms) ms — \(((try? logLines("captura-etapas")) ?? []).suffix(2).joined(separator: " · "))")
             try await closeSelector("atalho")
         }
 

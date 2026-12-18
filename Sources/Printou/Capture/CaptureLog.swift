@@ -25,6 +25,11 @@ enum CaptureLog {
             """)
     }
 
+    /// Detalhe de montar e mostrar o seletor, somado entre os monitores: `janela=12 dica=30 ...`.
+    static func selectorDetail(_ summary: String) {
+        stagesLogger.notice("detalhe \(summary, privacy: .public)")
+    }
+
     /// Milissegundos inteiros desde `start` (`systemUptime`).
     nonisolated static func ms(since start: TimeInterval) -> Int {
         max(0, Int(((ProcessInfo.processInfo.systemUptime - start) * 1000).rounded()))
@@ -38,4 +43,20 @@ struct SelectorTiming {
     var taskStart: TimeInterval = 0
     var contentEnd: TimeInterval = 0
     var photosEnd: TimeInterval = 0
+}
+
+/// Soma o tempo de cada trecho nomeado, na ordem em que aparecem.
+struct StageMarks {
+    private var last = ProcessInfo.processInfo.systemUptime
+    private var totals: [(String, TimeInterval)] = []
+
+    mutating func begin() { last = ProcessInfo.processInfo.systemUptime }
+
+    mutating func end(_ name: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let i = totals.firstIndex(where: { $0.0 == name }) { totals[i].1 += now - last } else { totals.append((name, now - last)) }
+        last = now
+    }
+
+    var summary: String { totals.map { "\($0.0)=\(Int(($0.1 * 1000).rounded()))" }.joined(separator: " ") }
 }

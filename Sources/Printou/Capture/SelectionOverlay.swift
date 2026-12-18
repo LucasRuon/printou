@@ -94,7 +94,9 @@ final class SelectionSession {
 
     private func present() {
         NSCursor.crosshair.set() // antes do primeiro quadro, mesmo com outro app na frente
+        var marks = StageMarks()
         for snap in snapshots {
+            marks.begin()
             let window = OverlayWindow(contentRect: snap.screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.setFrame(snap.screen.frame, display: false)
             window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
@@ -118,6 +120,7 @@ final class SelectionSession {
             view.frame = container.bounds
             view.autoresizingMask = [.width, .height]
             container.addSubview(view)
+            marks.end("janela")
             let hint = PassthroughHostingView(rootView: SelectionHint(text: hintText))
             hint.sizingOptions = [.intrinsicContentSize]
             hint.translatesAutoresizingMaskIntoConstraints = false
@@ -127,11 +130,14 @@ final class SelectionSession {
                 hint.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -36),
             ])
             window.contentView = container
+            marks.end("dica")
 
             overlayWindows.append(window)
             views.append(view)
             window.display() // o primeiro quadro já pronto: sem ele, o clique que chega cedo atravessa a janela
+            marks.end("desenho")
             window.orderFrontRegardless()
+            marks.end("frente")
         }
         let built = ProcessInfo.processInfo.systemUptime
         // A ativação chega depois, sem clique: aí o AppKit refaz o cursor pelas áreas de cursor do seletor.
@@ -145,14 +151,19 @@ final class SelectionSession {
                                                                 object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.takeFocus() }
         }
+        marks.begin()
         takeFocus()
+        marks.end("foco")
         updateHover(globalCG: globalMouseCG())
         updateScreenHover()
         applyCrosshair()
+        marks.end("cursor")
         CATransaction.flush() // põe as janelas na tela agora, não no fim da volta do laço
+        marks.end("flush")
         if let timing {
             CaptureLog.selectorReady(ms: CaptureLog.ms(since: timing.start), photos: timing.photosMs, screens: overlayWindows.count)
             CaptureLog.selectorStages(timing, built: built, shown: ProcessInfo.processInfo.systemUptime)
+            CaptureLog.selectorDetail(marks.summary)
         }
     }
 
