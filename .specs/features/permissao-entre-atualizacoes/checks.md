@@ -4,7 +4,7 @@ Build: `swift build`; `find scripts Tests -name '*.sh' -print0 | xargs -0 -n1 ba
 Run release: `bash Tests/release-tests.sh`
 Plan: `.specs/features/permissao-entre-atualizacoes/plan.md`
 
-20 checks in 3 slices · 2 one-way doors · 0 open, of which 0 block
+25 checks in 3 slices · 2 one-way doors · 0 open, of which 0 block
 
 > `Tests/release-tests.sh` roda sem rede e nunca toca no Keychain de login nem no TCC real: o certificado de
 > teste nasce num keychain temporário (apagado no fim) e `tccutil`, `curl`, `hdiutil`, `open`, `osascript` e
@@ -48,6 +48,13 @@ Proof: run release | ✅ release: PR sem certificado assina ad-hoc e avisa
 Proof: run release | ✅ release: cleanup apaga o keychain temporário
 Proof: run release | ✅ release: workflow limpa o keychain sempre
 
+**C23** - `scripts/make-signing-cert.sh` recusa a pasta do repositório escrita com outra caixa (ex.: `…/developer/printou/build/x`), sem criar o p12 nem o certificado (achado 3 do Verifier; AC 1)
+Proof: run release | ✅ release: pasta do repositório escrita com outra caixa é recusada
+
+**C24** - A escolha de identidade do `build.sh` só aceita o nome comum exatamente "Printou" e não vencido: com "Printou Teste" ou um "Printou" vencido ao lado de um Apple Development, escolhe o Apple Development e avisa (achado 5 do Verifier; AC 4)
+Proof: run release | ✅ release: certificado com nome parecido com Printou não é escolhido
+Proof: run release | ✅ release: certificado Printou vencido não é escolhido
+
 ### S2 - o instalador limpa as permissões só quando a assinatura muda
 
 **C10** - O `install.sh` que substitui um Printou cujo requisito difere do novo roda `tccutil reset All app.printou.Printou` exatamente uma vez, antes de `open`, e imprime `▸ A assinatura do Printou mudou: o macOS vai pedir as permissões de novo, uma última vez.`; vale para instalado cdhash → novo com certificado, e para instalado com outro certificado → novo com "Printou" (AC 10)
@@ -72,6 +79,15 @@ Proof: walk - com o Lucas, depois da publicação da 1.2.4: curl install.sh por 
 **C16** - Com as permissões dadas ao app assinado com "Printou", instalar outro build com o mesmo certificado (`./scripts/build.sh --install` com `CFBundleVersion` diferente) deixa o Printou capturar a tela e gravar com áudio do sistema sem pedido de permissão e sem mexer nos Ajustes (AC 16)
 Proof: walk - com o Lucas: build.sh --install, dar as permissões, mudar CFBundleVersion local, build.sh --install de novo, capturar uma área e gravar 3 s com áudio do sistema
 
+**C21** - Com o destino só gravável por `sudo` (STAGE do root, ilegível para o usuário), o `install.sh` lê o requisito do app novo no disco montado e não limpa as permissões de Printou para Printou com o mesmo certificado (achado 1 do Verifier; AC 11)
+Proof: run release | ✅ release: instalador lê o requisito novo sem ler o STAGE do root
+
+**C22** - O `install.sh` lê o requisito no formato real do `codesign` (`# designated => cdhash …` no ad-hoc, `designated => identifier …` com certificado): reinstalar com `PRINTOU_VERSION` a mesma versão ad-hoc, com o mesmo cdhash, não chama `tccutil` (achado 4 do Verifier; AC 10, AC 11)
+Proof: run release | ✅ release: reinstalar a mesma versão ad-hoc não mexe nas permissões
+
+**C25** - Com a versão instalada mais nova que a publicada, o `install.sh` sai `0` sem baixar o DMG e sem chamar `tccutil` (achado 5 do Verifier; AC 14)
+Proof: run release | ✅ release: versão instalada mais nova que a publicada não mexe nas permissões
+
 ### S3 - documentação e versão
 
 **C17** - O `README.md` diz, na instalação e em "Limitações", que as permissões persistem entre versões e que a primeira versão com o certificado novo pede tudo uma última vez, e não diz mais que o release é assinado ad-hoc (AC 17)
@@ -92,10 +108,10 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 | Set (size) | Member -> proof | Unproven |
 | --- | --- | --- |
 | Landing doors (2) | 1. identidade "Printou" C1 · C4 · C5 · C6 · 2. chave fora do repositório C3 · segredos do CI C6 · C7 | - |
-| escolha de identidade no build.sh, AC 4 (3 exemplos) | Printou + Apple Development → Printou C4 · só Apple Development → ele e aviso C4 · nenhum → ad-hoc e aviso C4 | - |
-| make-signing-cert.sh saídas (2) | `0` criado C1 · `1` já existe C2 | - |
+| escolha de identidade no build.sh, AC 4 (5 exemplos) | Printou + Apple Development → Printou C4 · só Apple Development → ele e aviso C4 · nenhum → ad-hoc e aviso C4 · "Printou Teste" → Apple Development C24 · Printou vencido → Apple Development C24 | - |
+| make-signing-cert.sh saídas (3) | `0` criado C1 · `1` já existe C2 · `2` pasta no repositório C1 · C23 | - |
 | ci-signing.sh import modos (4) | publicação com p12 C6 · publicação sem p12 C7 · publicação com p12 inválido C7 · PR sem p12 C8 | - |
-| troca de requisito no install.sh, AC 10–14 (6 exemplos) | cdhash → certificado C10 · outro certificado → Printou C10 · mesmo certificado C11 · primeira instalação C12 · tccutil falha C13 · já atualizado C14 | - |
+| troca de requisito no install.sh, AC 10–14 (9 exemplos) | cdhash → certificado C10 · outro certificado → Printou C10 · mesmo certificado C11 · mesmo certificado com sudo C21 · mesmo cdhash C22 · primeira instalação C12 · tccutil falha C13 · já atualizado C14 · instalada mais nova C25 | - |
 | readers da mudança (README: instalação, limitações, build) (3) | instalação C17 · limitações C17 · build C18 | - |
 | permissões que sobrevivem, verificação real (2) | release por cima da 1.2.3 C15 · build local por cima de build local C16 | - |
 
@@ -114,8 +130,8 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** lote 1 (claude opus, S1) em `2400c1a` returned; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
-- **Boundary:** C1-C14 e C17-C20 fechados em `bbe287e`; C15 e C16 esperam a rodada manual com o Lucas
+- **Dispatched:** lote 1 (claude opus, S1) em `2400c1a` returned; Verifier (claude opus, novo) em `9c7c665` returned; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
+- **Boundary:** C1-C14 e C17-C20 fechados em `bbe287e`; C21-C25 (achados do Verifier) fechados em `2d40c08`; C15 e C16 esperam a rodada manual com o Lucas
 - **Abandoned:** none
 - **Walked:** none
 
