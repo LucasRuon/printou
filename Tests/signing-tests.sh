@@ -96,7 +96,8 @@ empty_kc="$root/empty.keychain-db"
 new_keychain "$empty_kc"
 PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$here/build/signing-in-repo" > /dev/null 2>&1
 inrepo_rc=$?
-case_dir="$(printf '%s' "$here" | tr '[:upper:]' '[:lower:]')/build/signing-case"
+run_id=$(basename "$root") # unique per run: cleanup only removes folders these tests created
+case_dir="$(printf '%s' "$here" | tr '[:upper:]' '[:lower:]')/build/signing-case-$run_id"
 PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$case_dir" > /dev/null 2>&1
 case_rc=$?
 set -e
@@ -126,10 +127,10 @@ cert_created_signs() {
 check "new certificate signs an executable and exports a p12" cert_created_signs
 
 other_case_refused() {
-    [ "$case_rc" != 0 ] && [ ! -e "$here/build/signing-case" ] && [ -z "$(printou_sha1s "$empty_kc")" ]
+    [ "$case_rc" != 0 ] && [ ! -e "$here/build/signing-case-$run_id" ] && [ -z "$(printou_sha1s "$empty_kc")" ]
 }
 check "reject the repository path in different capitalization" other_case_refused
-rm -rf "$here/build/signing-case"
+rm -rf "$here/build/signing-case-$run_id"
 
 existing_not_recreated() {
     local rc=0
@@ -182,22 +183,25 @@ ups=""
 depth=$(printf '%s' "$root_phys" | tr -cd / | wc -c | tr -d ' ')
 for _ in $(seq 0 "$depth"); do ups="$ups/.."; done # climb out of nx-dotdot and up to /
 dotdot_refused() {
-    local target="$here/build/signing-dotdot"
+    local target="$here/build/signing-dotdot-$run_id"
+    [ ! -e "$target" ] || return 1
     refused "$(make_cert "$root/nx-dotdot$ups$target")" || return 1
-    [ "$(cd "$target" 2>/dev/null && pwd -P)" = "$(cd "$here" && pwd -P)/build/signing-dotdot" ] || return 1 # the path really led here
+    [ "$(cd "$target" 2>/dev/null && pwd -P)" = "$(cd "$here" && pwd -P)/build/signing-dotdot-$run_id" ] || return 1 # the path really led here
     [ -z "$(ls -A "$target")" ]
 }
 check "reject a path that reaches the repository through .." dotdot_refused
-rm -rf "$here/build/signing-dotdot"
+rm -rf "$here/build/signing-dotdot-$run_id"
 
 symlink_into_repo_refused() {
+    local target="$here/build/signing-link-$run_id"
+    [ ! -e "$target" ] || return 1
     ln -s "$here/build" "$root/repo-link"
-    refused "$(make_cert "$root/nx-link/../repo-link/signing-link")" || return 1
-    [ -d "$here/build/signing-link" ] || return 1 # the path really led here
-    [ -z "$(ls -A "$here/build/signing-link")" ]
+    refused "$(make_cert "$root/nx-link/../repo-link/signing-link-$run_id")" || return 1
+    [ -d "$target" ] || return 1 # the path really led here
+    [ -z "$(ls -A "$target")" ]
 }
 check "reject a path that reaches the repository through a symlink" symlink_into_repo_refused
-rm -rf "$here/build/signing-link"
+rm -rf "$here/build/signing-link-$run_id"
 if [ "$made_build" = 1 ]; then rmdir "$here/build" 2>/dev/null || true; fi
 
 import_failure_keeps_key() {
@@ -210,6 +214,26 @@ import_failure_keeps_key() {
     /usr/bin/openssl pkcs12 -in "$dir/printou-assinatura.p12" -noout -passin "file:$dir/printou-assinatura-senha.txt"
 }
 check "save the key before importing it and say where it is when the import fails" import_failure_keeps_key
+
+# A full disk while saving: the password copy fails after the .p12 was written.
+fakebin_cp="$root/fakebin-cp"
+mkdir -p "$fakebin_cp"
+cat > "$fakebin_cp/cp" <<'SH'
+#!/bin/bash
+case "${@: -1}" in *-senha.txt) echo partial > "${@: -1}"; echo "cp: No space left on device" >&2; exit 1 ;; esac
+exec /bin/cp "$@"
+SH
+chmod +x "$fakebin_cp/cp"
+failed_copy_cleans_up() {
+    local dir="$root_phys/copy-fails" rc=0
+    PATH="$fakebin_cp:$PATH" PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$dir" > "$root/copy.log" 2>&1 || rc=$?
+    refused "$rc" || return 1
+    grep -q "Removed the partial files" "$root/copy.log" || return 1
+    [ ! -e "$dir/printou-assinatura.p12" ] && [ ! -e "$dir/printou-assinatura-senha.txt" ] || return 1
+    # The folder is usable again right away. This imports a certificate: keep this the last use of $empty_kc.
+    [ "$(make_cert "$dir")" = 0 ] && [ -s "$dir/printou-assinatura.p12" ]
+}
+check "remove partial files when saving the key fails, so the folder can be reused" failed_copy_cleans_up
 
 # --- build.sh identity selection (stubbed security) ---------------------------------------------
 fakebin="$root/fakebin"

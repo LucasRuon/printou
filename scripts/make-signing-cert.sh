@@ -118,8 +118,11 @@ for f in "$P12" "$PASSFILE"; do
     # -L also catches dangling symlinks, which could point the copy somewhere else.
     if [ -e "$f" ] || [ -L "$f" ]; then die "$f already exists. Move it or choose another folder."; fi
 done
-cp "$WORK/printou-assinatura.p12" "$P12" && cp "$WORK/senha" "$PASSFILE" && chmod 600 "$P12" "$PASSFILE" \
-    || die "Could not save the key in $OUT_ABS."
+if ! { cp "$WORK/printou-assinatura.p12" "$P12" && cp "$WORK/senha" "$PASSFILE" && chmod 600 "$P12" "$PASSFILE"; }; then
+    # Neither path existed before (checked above), so these are this run's partial copies. Nothing was imported yet.
+    rm -f "$P12" "$PASSFILE"
+    die "Could not save the key in $OUT_REAL. Removed the partial files and imported nothing; free some space or choose another folder."
+fi
 
 security import "$P12" -k "$KEYCHAIN" -f pkcs12 -P "$(cat "$PASSFILE")" \
     -T /usr/bin/codesign >/dev/null || die "Could not import the certificate into $KEYCHAIN. The key is saved in $P12."
