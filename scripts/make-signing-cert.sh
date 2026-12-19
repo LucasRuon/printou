@@ -4,8 +4,9 @@
 #   PRINTOU_KEYCHAIN=<file>                  defaults to the login keychain
 #
 # Generate a 2048-bit RSA key and a 20-year code signing certificate with CN=Printou.
-# Import both into the keychain, grant /usr/bin/codesign access, then write
-# printou-assinatura.p12 and printou-assinatura-senha.txt with mode 600.
+# Write printou-assinatura.p12 and printou-assinatura-senha.txt with mode 600 first,
+# then import the saved .p12 into the keychain and grant /usr/bin/codesign access.
+# Never overwrite either file, and never write them inside the repository.
 # Print the SHA-1 and commands to set the GitHub secrets PRINTOU_SIGN_P12 (base64)
 # and PRINTOU_SIGN_P12_PASSWORD.
 #
@@ -78,6 +79,7 @@ esac
 P12="$OUT_ABS/printou-assinatura.p12"
 PASSFILE="$OUT_ABS/printou-assinatura-senha.txt"
 [ ! -e "$P12" ] || die "$P12 already exists. Move your saved key or choose another folder."
+[ ! -e "$PASSFILE" ] || die "$PASSFILE already exists. Move it with its .p12 or choose another folder."
 
 umask 077
 WORK="$(mktemp -d)"
@@ -103,13 +105,24 @@ EOF
 "$OPENSSL" pkcs12 -export -name "$NAME" -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
     -out "$WORK/printou-assinatura.p12" -passout "file:$WORK/senha" || die "OpenSSL could not generate the .p12."
 
-security import "$WORK/printou-assinatura.p12" -k "$KEYCHAIN" -f pkcs12 -P "$(cat "$WORK/senha")" \
-    -T /usr/bin/codesign >/dev/null || die "Could not import the certificate into $KEYCHAIN."
+# Save the key first: if anything below fails, the .p12 and its password are already safe.
+mkdir -p "$OUT_ABS" || die "Could not create $OUT_ABS."
+# Re-check the physical folder now that it exists ("..", symlinks): the key must never land in the repository.
+OUT_REAL="$(cd "$OUT_ABS" && pwd -P)"
+case "$(lowercase "$OUT_REAL")/" in
+    "$(lowercase "$REPO")"/*) die "Output folder $OUT_REAL is inside the repository. Choose an external folder." ;;
+esac
+P12="$OUT_REAL/printou-assinatura.p12"
+PASSFILE="$OUT_REAL/printou-assinatura-senha.txt"
+for f in "$P12" "$PASSFILE"; do
+    # -L also catches dangling symlinks, which could point the copy somewhere else.
+    if [ -e "$f" ] || [ -L "$f" ]; then die "$f already exists. Move it or choose another folder."; fi
+done
+cp "$WORK/printou-assinatura.p12" "$P12" && cp "$WORK/senha" "$PASSFILE" && chmod 600 "$P12" "$PASSFILE" \
+    || die "Could not save the key in $OUT_ABS."
 
-mkdir -p "$OUT_ABS"
-cp "$WORK/printou-assinatura.p12" "$P12"
-cp "$WORK/senha" "$PASSFILE"
-chmod 600 "$P12" "$PASSFILE"
+security import "$P12" -k "$KEYCHAIN" -f pkcs12 -P "$(cat "$PASSFILE")" \
+    -T /usr/bin/codesign >/dev/null || die "Could not import the certificate into $KEYCHAIN. The key is saved in $P12."
 
 SHA1="$("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
 security find-identity -p codesigning "$KEYCHAIN" | grep -q "$SHA1" \

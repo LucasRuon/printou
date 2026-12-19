@@ -141,6 +141,76 @@ existing_not_recreated() {
 }
 check "existing certificate is preserved" existing_not_recreated
 
+# Refusals: exit code 2, nothing imported into the keychain, nothing written or overwritten.
+make_cert() { # make_cert <folder> → exit code; output in $root/make.log
+    local rc=0
+    PRINTOU_KEYCHAIN="$empty_kc" scripts/make-signing-cert.sh "$1" > "$root/make.log" 2>&1 || rc=$?
+    echo "$rc"
+}
+refused() { [ "$1" = 2 ] && [ -z "$(printou_sha1s "$empty_kc")" ]; }
+
+saved_password_kept() {
+    local dir="$root/pass-exists"
+    mkdir -p "$dir" && echo old > "$dir/printou-assinatura-senha.txt"
+    refused "$(make_cert "$dir")" || return 1
+    [ "$(cat "$dir/printou-assinatura-senha.txt")" = old ] && [ ! -e "$dir/printou-assinatura.p12" ]
+}
+check "never overwrite an existing password file" saved_password_kept
+
+saved_p12_kept() {
+    local dir="$root/p12-exists"
+    mkdir -p "$dir" && echo old > "$dir/printou-assinatura.p12"
+    refused "$(make_cert "$dir")" || return 1
+    [ "$(cat "$dir/printou-assinatura.p12")" = old ] && [ ! -e "$dir/printou-assinatura-senha.txt" ]
+}
+check "never overwrite an existing p12" saved_p12_kept
+
+dangling_symlink_refused() { # dangling_symlink_refused <file name>
+    local dir="$root/link-$1"
+    mkdir -p "$dir" && ln -s "$root/link-target-$1" "$dir/$1"
+    refused "$(make_cert "$dir")" || return 1
+    [ ! -e "$root/link-target-$1" ] && [ -L "$dir/$1" ]
+}
+check "reject a dangling symlink at the p12 destination" dangling_symlink_refused printou-assinatura.p12
+check "reject a dangling symlink at the password destination" dangling_symlink_refused printou-assinatura-senha.txt
+
+# ".." through a folder that does not exist yet hides the repository from the first check.
+made_build=0
+[ -d "$here/build" ] || { mkdir "$here/build" && made_build=1; }
+root_phys=$(cd "$root" && pwd -P)
+ups=""
+depth=$(printf '%s' "$root_phys" | tr -cd / | wc -c | tr -d ' ')
+for _ in $(seq 0 "$depth"); do ups="$ups/.."; done # climb out of nx-dotdot and up to /
+dotdot_refused() {
+    local target="$here/build/signing-dotdot"
+    refused "$(make_cert "$root/nx-dotdot$ups$target")" || return 1
+    [ "$(cd "$target" 2>/dev/null && pwd -P)" = "$(cd "$here" && pwd -P)/build/signing-dotdot" ] || return 1 # the path really led here
+    [ -z "$(ls -A "$target")" ]
+}
+check "reject a path that reaches the repository through .." dotdot_refused
+rm -rf "$here/build/signing-dotdot"
+
+symlink_into_repo_refused() {
+    ln -s "$here/build" "$root/repo-link"
+    refused "$(make_cert "$root/nx-link/../repo-link/signing-link")" || return 1
+    [ -d "$here/build/signing-link" ] || return 1 # the path really led here
+    [ -z "$(ls -A "$here/build/signing-link")" ]
+}
+check "reject a path that reaches the repository through a symlink" symlink_into_repo_refused
+rm -rf "$here/build/signing-link"
+if [ "$made_build" = 1 ]; then rmdir "$here/build" 2>/dev/null || true; fi
+
+import_failure_keeps_key() {
+    local dir="$root_phys/import-fails" rc=0 # the message names the physical path
+    PRINTOU_KEYCHAIN="$root/missing.keychain-db" scripts/make-signing-cert.sh "$dir" > "$root/import.log" 2>&1 || rc=$?
+    [ "$rc" = 2 ] || return 1
+    grep -qF "The key is saved in $dir/printou-assinatura.p12" "$root/import.log" || return 1
+    [ "$(stat -f %Lp "$dir/printou-assinatura.p12")" = 600 ] || return 1
+    [ "$(stat -f %Lp "$dir/printou-assinatura-senha.txt")" = 600 ] || return 1
+    /usr/bin/openssl pkcs12 -in "$dir/printou-assinatura.p12" -noout -passin "file:$dir/printou-assinatura-senha.txt"
+}
+check "save the key before importing it and say where it is when the import fails" import_failure_keeps_key
+
 # --- build.sh identity selection (stubbed security) ---------------------------------------------
 fakebin="$root/fakebin"
 mkdir -p "$fakebin"
