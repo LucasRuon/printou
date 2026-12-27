@@ -129,7 +129,7 @@ Proof: run release | ✅ release: testes do instalador usam dublê do tccutil e 
 
 ## Handoff
 
-- **Settled mid-build:** none
+- **Settled mid-build:** Lucas, sobre criar o certificado e gravar os segredos: "pode rodar aqui" (18/12: certificado no Keychain de login, segredos gravados, CI do PR assinou com ele)
 - **Dispatched:** lote 1 (claude opus, S1) em `2400c1a` returned; Verifier (claude opus, novo) em `9c7c665` returned; lote 2 (codex medio, S2) em `2400c1a` returned; lote 3 (claude sonnet, S3) em `2400c1a` returned
 - **Boundary:** C1-C14 e C17-C20 fechados em `bbe287e`; C21-C25 (achados do Verifier) fechados em `2d40c08`; C15 e C16 esperam a rodada manual com o Lucas
 - **Abandoned:** none

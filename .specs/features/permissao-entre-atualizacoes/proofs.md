@@ -1,6 +1,6 @@
 # permissao-entre-atualizacoes proofs
 
-**HEAD**: f24e69b
+**HEAD**: 21ad402
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 36 pass, 0 fail
